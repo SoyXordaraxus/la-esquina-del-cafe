@@ -88,7 +88,7 @@ def recuperar_contrasena(datos: RecuperarContrasenaSchema, db: Session = Depends
         raise HTTPException(status_code=403, detail="El Código Maestro de recuperación es incorrecto.")
 
     user_input = (datos.usuario or "").strip()
-    nueva_pass = (datos.nueva_contrasena or "").strip()
+    nueva_pass = datos.nueva_contrasena or ""   # sin strip: los espacios no cumplen la política (RF 1.1)
 
     if not user_input:
         raise HTTPException(status_code=400, detail="Escribe tu usuario o correo.")

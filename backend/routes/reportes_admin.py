@@ -40,7 +40,7 @@ router = APIRouter(
 class UsuarioCrearSchema(BaseModel):
     nombre_usuario: str
     correo: str
-    contrasena: str = Field(min_length=8)
+    contrasena: str = Field(min_length=8)   # 422 si es corta (config.js lo traduce); el resto de RF 1.1 en el endpoint
     rol: str  # "Administrador" | "Cajero"
     id_admin: int = 1
 
@@ -322,7 +322,7 @@ def crear_usuario(datos: UsuarioCrearSchema, db: Session = Depends(get_db), admi
     nuevo = Usuario(
         nombre_usuario=nombre,
         correo=correo,
-        contrasena=hashear(datos.contrasena.strip()),
+        contrasena=hashear(datos.contrasena),
         rol=rol_valido,
         estado="Activo",
     )
@@ -367,9 +367,9 @@ def editar_usuario(id_usuario: int, datos: UsuarioEditarSchema, db: Session = De
     if dup_mail:
         raise HTTPException(status_code=409, detail=f"El correo {correo} ya está registrado en otra cuenta.")
 
-    if datos.contrasena and datos.contrasena.strip():
-        _validar_password_rf11(datos.contrasena.strip())
-        usr.contrasena = hashear(datos.contrasena.strip())
+    if datos.contrasena:   # vacía = conservar la actual; con espacios no cumple la política
+        _validar_password_rf11(datos.contrasena)
+        usr.contrasena = hashear(datos.contrasena)
 
     estado_anterior = usr.estado
     usr.nombre_usuario = nombre

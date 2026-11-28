@@ -102,6 +102,12 @@ document.addEventListener("DOMContentLoaded", () => {
       const nueva_contrasena = document.getElementById("rec-nueva").value;
       const confirmar = document.getElementById("rec-confirmar").value;
 
+      if (!cumplePoliticaContrasena(nueva_contrasena)) {
+        recError.textContent = MENSAJE_POLITICA_CONTRASENA;
+        recError.style.display = "block";
+        return;
+      }
+
       if (nueva_contrasena !== confirmar) {
         recError.textContent = "Las contraseñas nuevas no coinciden.";
         recError.style.display = "block";

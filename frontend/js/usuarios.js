@@ -20,10 +20,7 @@ function validarFormularioUsuario(payload, idEditando) {
 
   const pass = payload.contrasena;
   if (!idEditando && !pass) return "La contraseña es obligatoria.";
-  if (pass) {
-    if (pass.length < 8) return "La contraseña debe tener al menos 8 caracteres.";
-    if (!/[A-Za-zÁÉÍÓÚÑáéíóúñ]/.test(pass) || !/\d/.test(pass)) return "La contraseña debe combinar letras y números.";
-  }
+  if (pass && !cumplePoliticaContrasena(pass)) return MENSAJE_POLITICA_CONTRASENA;
 
   const otro = listaUsuarios.filter(u => String(u.id_usuario) !== String(idEditando || ""));
   if (otro.some(u => u.nombre_usuario.toLowerCase() === payload.nombre_usuario.toLowerCase())) {
@@ -40,7 +37,7 @@ function abrirNuevoUsuario() {
   document.getElementById("usr-id").value = "";
   document.getElementById("form-usuario").reset();
   document.getElementById("usr-pass").required = true;
-  document.getElementById("lbl-usr-pass").textContent = "Contraseña (mín. 8 caracteres alfanuméricos)";
+  document.getElementById("lbl-usr-pass").textContent = "Contraseña (mín. 8, solo letras y números)";
   document.getElementById("grupo-usr-estado").style.display = "none";
   document.getElementById("error-modal-usr").style.display = "none";
   abrirModal("modal-usuario");
