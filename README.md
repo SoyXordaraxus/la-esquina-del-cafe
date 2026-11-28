@@ -312,40 +312,38 @@ la-esquina-del-cafe/
 
 ## 11. Pruebas
 
-Las pruebas son scripts que se corren **desde la carpeta `backend/`**. Cada una crea una base
-SQLite temporal, así que no tocan tus datos. Terminan con código 0 si todo pasa; cada
-comprobación se imprime como `OK` o `FALLA`.
+Las pruebas son scripts en `backend/pruebas/`. Cada una crea una base SQLite temporal, así
+que no tocan tus datos; cada comprobación se imprime como `OK` o `FALLA` y el script termina
+con código 0 si todo pasa.
+
+**Correr todas** (desde la carpeta del proyecto):
+
+```bash
+python3 backend/pruebas/correr_todas.py          # Linux/macOS/Codespaces
+venv\Scripts\python backend\pruebas\correr_todas.py   # Windows
+```
+
+`correr_todas.py` ejecuta cada `prueba_*.py` en su propio proceso, muestra las comprobaciones
+que fallaron y un resumen final, y termina con código distinto de 0 si alguna falla. Opciones:
+`-v` muestra la salida completa; `correr_todas.py caja lote` corre solo las pruebas cuyo nombre
+contiene esas palabras. Ignora `DATABASE_URL` para no tocar la base real (usa
+`--con-database-url` solo con una base MySQL vacía creada para pruebas).
+
+Una sola prueba: `cd backend` y `python3 pruebas/prueba_reportes.py`. Las partes del frontend
+se prueban con Node si está instalado (si no, esas comprobaciones se omiten).
 
 | Archivo | Qué prueba |
 |---|---|
+| `prueba_caja_sin_backend.py` | Caja sin catálogo simulado: sin backend avisa y no permite cobrar. |
 | `prueba_caja_stock_factura.py` | Límite de la comanda según el stock compartido entre recetas (RF 7, 7.1) y factura `FAC-####` en Recepción (RF 18). |
 | `prueba_catalogos_estado.py` | Editar, desactivar/activar y eliminar insumos y productos. |
 | `prueba_errores_sesion.py` | Mensajes de error y cierre de sesión. |
+| `prueba_migraciones.py` | Migraciones sobre una base con el esquema anterior: idempotentes y el sistema funciona después. |
 | `prueba_panel_acciones.py` | Botones de acciones del panel principal y badges. |
 | `prueba_reportes.py` | Reportes PDF y CSV de ventas, consumo y mermas (RF 12). |
 | `prueba_respaldos.py` | Respaldo diario programado, recuperación al arrancar, sin duplicados, unidad externa, retención de 30 días, folio y endpoint de estado (RF 21). |
+| `prueba_seed.py` | Datos iniciales: un insumo por concepto, Panqué de mantequilla, recetas coherentes y ventas reales. |
 | `prueba_zona_horaria.py` | Una venta a las 23:30 hora de México cuenta en ese día aunque en UTC ya sea el siguiente. |
-
-Windows:
-
-```bat
-cd backend
-..\venv\Scripts\python pruebas\prueba_reportes.py
-for %f in (pruebas\prueba_*.py) do ..\venv\Scripts\python %f
-```
-
-Linux/macOS:
-
-```bash
-cd backend
-python3 pruebas/prueba_reportes.py
-for f in pruebas/prueba_*.py; do python3 "$f" || echo "FALLÓ: $f"; done
-```
-
-Para correrlas contra MySQL, define `DATABASE_URL` apuntando a una base **vacía** creada solo
-para pruebas (nunca a la base real).
-
----
 
 ## 12. Respaldos
 
