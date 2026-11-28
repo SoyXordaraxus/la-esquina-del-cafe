@@ -88,7 +88,8 @@ print("== Bitácora")
 bit = c.get(f"/api/admin/bitacora?fecha_inicio={DIA_NEGOCIO}&fecha_fin={DIA_NEGOCIO}", headers=A).json()["registros"]
 reg = next((b for b in bit if b["accion"] == "VENTA_REGISTRADA" and f"#{id_venta}" in b["detalle"]), None)
 ok(reg is not None and reg["hora"] == "23:30:00", f"bitácora del {DIA_NEGOCIO} con hora local: {reg and reg['hora']}")
-ok(db.query(Bitacora).filter(Bitacora.accion == "VENTA_REGISTRADA").one().fecha_hora.replace(microsecond=0)
+ok(db.query(Bitacora).filter(Bitacora.accion == "VENTA_REGISTRADA",
+                             Bitacora.detalle.like(f"Venta #{id_venta} %")).one().fecha_hora.replace(microsecond=0)
    == datetime(2026, 11, 22, 5, 30), "bitácora guardada en UTC")
 
 print("== Caducidades con fecha de México")

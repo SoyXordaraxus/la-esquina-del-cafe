@@ -211,6 +211,14 @@ En Windows con Git Bash, `iniciar.sh` también detecta `venv\Scripts\python`.
 
 No existe un usuario llamado `admin`: usa el correo.
 
+**Datos de prueba: una sola fuente.** Todos los datos iniciales (usuarios, proveedor,
+insumos, lotes, productos con receta, ventas y mermas) salen de `backend/seed.py`; no hay
+otro script SQL de datos. Incluye un insumo por concepto (sin unidades en el nombre; las
+presentaciones van entre paréntesis, p. ej. "Yogur natural (envase de 150 g)"), el producto
+**Panqué de mantequilla** ($35.00: harina 50 g, mantequilla 20 g, azúcar 25 g, huevo 0.5 pza)
+que usó el equipo evaluador, y tres ventas reales del turno registradas con el mismo servicio
+de Caja (con detalle y consumo PEPS).
+
 **Recuperar contraseña:** en el login, "¿Olvidaste tu contraseña?" pide el usuario o correo,
 el **código maestro** del establecimiento y la nueva contraseña (alfanumérica, mínimo 8
 caracteres). El código maestro es el valor de `CODIGO_MAESTRO` (por omisión

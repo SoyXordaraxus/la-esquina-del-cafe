@@ -71,7 +71,7 @@ ok(r.status_code == 400, f"editar con correo inválido -> {r.status_code}")
 
 print("== Merma: contraseña de Administrador incorrecta no cierra la sesión")
 lotes = c.get("/api/almacen/lotes", headers=K).json()["lotes"]
-cafe = next(l for l in lotes if l["insumo"] == "Café en grano 1 kg")
+cafe = next(l for l in lotes if l["insumo"] == "Café molido")
 r = c.post("/api/almacen/mermas", headers=K, json={"id_lote": cafe["id_lote"], "cantidad": 600, "motivo": "Derrame", "password_admin": "mala1234"})
 ok(r.status_code == 403, f"contraseña de admin incorrecta -> {r.status_code} (antes 401 = sesión vencida)")
 
