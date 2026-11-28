@@ -6,5 +6,6 @@ __pycache__/
 *.db
 backend/backups/
 # Documentos de trabajo locales (nunca se suben)
-PLAN_correcciones.txt
+PLAN_*
+RESUMEN_*
 PROMPT_MAESTRO_correcciones.md
