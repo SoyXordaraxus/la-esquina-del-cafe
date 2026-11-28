@@ -10,6 +10,7 @@ from database import get_db
 from models import Usuario, Insumo, Proveedor, LoteInsumo, MovimientoInventario, Merma, Bitacora
 from services.contrasenas import verificar
 from services.estados import LOTE_AGOTADO, LOTE_CADUCADO, LOTE_VIGENTE
+from services.inventario_service import estado_lote, existencias_vigentes, sincronizar_caducidades
 from services.sesion import usuario_actual
 from services.tiempo import formato_local, hoy_local
 
@@ -82,24 +83,6 @@ def convertir_a_unidad_base(cantidad: float, unidad_compra: str, insumo: Insumo)
     return cantidad
 
 
-def sincronizar_caducidades(db: Session, hoy: date) -> None:
-    """RF 6: actualiza automáticamente a 'Caducado' los lotes vencidos con saldo."""
-    vencidos = (
-        db.query(LoteInsumo)
-        .filter(
-            LoteInsumo.cantidad_disponible > 0,
-            LoteInsumo.caducidad != None,
-            LoteInsumo.caducidad < hoy,
-            LoteInsumo.estado != LOTE_CADUCADO,
-        )
-        .all()
-    )
-    if vencidos:
-        for l in vencidos:
-            l.estado = LOTE_CADUCADO
-        db.commit()
-
-
 # =========================================================
 # 1. RECEPCIÓN DE MERCANCÍA (04_Recepción)
 # =========================================================
@@ -134,40 +117,38 @@ def listar_lotes(db: Session = Depends(get_db)):
         .order_by(LoteInsumo.caducidad.is_(None).asc(), LoteInsumo.caducidad.asc(), LoteInsumo.fecha_entrada.asc())
         .all()
     )
+    existencias = existencias_vigentes(db, hoy)   # total vigente del insumo (igual que el semáforo)
     resultado = []
     for l in lotes:
         ins = db.query(Insumo).filter(Insumo.id_insumo == l.id_insumo).first()
         prov = db.query(Proveedor).filter(Proveedor.id_proveedor == l.id_proveedor).first() if l.id_proveedor else None
 
         disp = float(l.cantidad_disponible)
-        if disp <= 0:
-            estado_lote = LOTE_AGOTADO
+        estado_lote_txt = estado_lote(l, hoy)   # mismo criterio que la existencia vigente (RF 10)
+        dias_restantes = (l.caducidad - hoy).days if l.caducidad is not None else None
+        if estado_lote_txt == LOTE_AGOTADO:
             semaforo = "gris"
             dias_restantes = None
             texto_venc = "Sin existencias"
         elif l.caducidad is None:
-            estado_lote = LOTE_VIGENTE
-            semaforo = "verde"
-            dias_restantes = None
+            semaforo = "verde" if estado_lote_txt == LOTE_VIGENTE else "rojo"
             texto_venc = "No perecedero"
+        elif dias_restantes < 0:
+            semaforo = "rojo"
+            texto_venc = "Venció ayer" if dias_restantes == -1 else f"Venció hace {abs(dias_restantes)} días"
+        elif estado_lote_txt == LOTE_CADUCADO:
+            semaforo = "rojo"
+            texto_venc = "Bloqueado (Caducado)"
+        elif dias_restantes <= 3:
+            semaforo = "rojo"
+            texto_venc = "Vence hoy" if dias_restantes == 0 else ("Vence mañana" if dias_restantes == 1 else f"Vence en {dias_restantes} días")
+        elif dias_restantes <= 5:
+            semaforo = "amarillo"
+            texto_venc = f"Vence en {dias_restantes} días"
         else:
-            dias_restantes = (l.caducidad - hoy).days
-            if dias_restantes < 0:
-                estado_lote = LOTE_CADUCADO
-                semaforo = "rojo"
-                texto_venc = "Venció ayer" if dias_restantes == -1 else f"Venció hace {abs(dias_restantes)} días"
-            elif dias_restantes <= 3:
-                estado_lote = LOTE_VIGENTE
-                semaforo = "rojo"
-                texto_venc = "Vence hoy" if dias_restantes == 0 else ("Vence mañana" if dias_restantes == 1 else f"Vence en {dias_restantes} días")
-            elif dias_restantes <= 5:
-                estado_lote = LOTE_VIGENTE
-                semaforo = "amarillo"
-                texto_venc = f"Vence en {dias_restantes} días"
-            else:
-                estado_lote = LOTE_VIGENTE
-                semaforo = "verde"
-                texto_venc = f"Vence en {dias_restantes} días"
+            semaforo = "verde"
+            texto_venc = f"Vence en {dias_restantes} días"
+        estado_lote_mostrar = estado_lote_txt
 
         # Costo por unidad base (para calcular monto de merma con precisión)
         factor = float(ins.factor_conversion or 1) if ins else 1.0
@@ -187,8 +168,9 @@ def listar_lotes(db: Session = Depends(get_db)):
             "caducidad": str(l.caducidad) if l.caducidad else None,
             "dias_restantes": dias_restantes,
             "texto_vencimiento": texto_venc,
-            "estado": estado_lote,
+            "estado": estado_lote_mostrar,
             "semaforo": semaforo,
+            "existencia_vigente_insumo": float(existencias.get(l.id_insumo, 0)),
             "numero_factura": l.numero_factura or "—",
             "fecha_entrada": formato_local(l.fecha_entrada, "%Y-%m-%d %H:%M"),
         })

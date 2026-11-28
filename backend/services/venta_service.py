@@ -20,6 +20,7 @@ from models import (
 )
 from services.bitacora import registrar_bitacora
 from services.estados import LOTE_AGOTADO, LOTE_CADUCADO, LOTE_VIGENTE
+from services.inventario_service import existencias_vigentes, lotes_vigentes
 from services.tiempo import ahora_utc, hoy_local, iso_local, rango_utc
 
 FORMA_EFECTIVO = "Efectivo"
@@ -102,14 +103,6 @@ def _actualizar_estado_lote(lote) -> None:
         lote.estado = LOTE_VIGENTE
 
 
-def _lote_vigente(hoy: date):
-    """Lotes que pueden surtir una venta: no vencidos y ni Caducados ni Agotados."""
-    return (
-        or_(LoteInsumo.caducidad.is_(None), LoteInsumo.caducidad >= hoy),
-        or_(LoteInsumo.estado.is_(None), LoteInsumo.estado.notin_((LOTE_CADUCADO, LOTE_AGOTADO))),
-    )
-
-
 def _lote_caducado(lote, hoy: date) -> bool:
     return (lote.estado or "") == LOTE_CADUCADO or (lote.caducidad is not None and lote.caducidad < hoy)
 
@@ -122,12 +115,8 @@ def _costo_base(lote, insumo) -> Decimal:
 
 
 def _stock_vigente_por_insumo(db: Session, hoy: date) -> dict:
-    filas = db.execute(
-        select(LoteInsumo.id_insumo, func.coalesce(func.sum(LoteInsumo.cantidad_disponible), 0))
-        .where(LoteInsumo.cantidad_disponible > 0, *_lote_vigente(hoy))
-        .group_by(LoteInsumo.id_insumo)
-    ).all()
-    return {id_insumo: _dec(cantidad) for id_insumo, cantidad in filas}
+    """Existencia vigente por insumo: la misma función que usan Semáforo, Panel y Caducidades."""
+    return existencias_vigentes(db, hoy)
 
 
 def _max_porciones(ingredientes, stock: dict) -> int:
@@ -238,21 +227,7 @@ def registrar_venta(db: Session, id_usuario: int, forma_pago: str, monto_recibid
         faltantes = []
         for id_insumo in sorted(requerido):
             necesario = requerido[id_insumo]
-            lotes = db.scalars(
-                select(LoteInsumo)
-                .where(
-                    LoteInsumo.id_insumo == id_insumo,
-                    LoteInsumo.cantidad_disponible > 0,
-                    *_lote_vigente(hoy),
-                )
-                .order_by(
-                    LoteInsumo.caducidad.is_(None).asc(),
-                    LoteInsumo.caducidad.asc(),
-                    LoteInsumo.fecha_entrada.asc(),
-                    LoteInsumo.id_lote.asc(),
-                )
-                .with_for_update()
-            ).all()
+            lotes = lotes_vigentes(db, id_insumo, hoy, bloquear=True)
             lotes_por_insumo[id_insumo] = lotes
             disponible = sum((_dec(l.cantidad_disponible) for l in lotes), Decimal("0"))
 

@@ -11,6 +11,8 @@ from models import Usuario, Insumo, LoteInsumo, Venta, Merma
 from services.bitacora import registrar_bitacora
 from services.contrasenas import MENSAJE_POLITICA, cumple_politica, hashear, necesita_rehash, verificar
 from services.sesion import crear_token, requiere_admin, rol_normalizado
+from services.estados import LOTE_CADUCADO
+from services.inventario_service import codigo_insumo, estado_lote, existencias_vigentes, lotes_vigentes
 from services.tiempo import NOMBRE_ZONA, hoy_local, rango_utc
 
 router = APIRouter(prefix="/api", tags=["Auth y Tableros"])
@@ -150,31 +152,21 @@ def obtener_resumen_dia(db: Session = Depends(get_db)):
     insumos = db.query(Insumo).filter(Insumo.estado == "Activo").all()
     insumos_bajo_minimo = 0
     alertas = []
+    existencias = existencias_vigentes(db, hoy)   # RF 10: misma cifra que Semáforo y Caja
 
     for ins in insumos:
-        # RF 10: excluir estrictamente lotes caducados o agotados
-        lotes_vigentes = (
-            db.query(LoteInsumo)
-            .filter(
-                LoteInsumo.id_insumo == ins.id_insumo,
-                LoteInsumo.cantidad_disponible > 0,
-                (LoteInsumo.caducidad == None) | (LoteInsumo.caducidad >= hoy)
-            )
-            .order_by(LoteInsumo.caducidad.asc())
-            .all()
-        )
-        stock_total = sum(float(l.cantidad_disponible) for l in lotes_vigentes)
+        stock_total = float(existencias.get(ins.id_insumo, 0))
         minimo = float(ins.minimo_reposicion)
 
         if stock_total <= minimo:
             insumos_bajo_minimo += 1
-            lote_ref = lotes_vigentes[0].numero_factura if lotes_vigentes and lotes_vigentes[0].numero_factura else f"INS-{ins.id_insumo:03d}"
+            primero = next(iter(lotes_vigentes(db, ins.id_insumo, hoy)), None)
             alertas.append({
                 "id_insumo": ins.id_insumo,
-                "id_lote": lotes_vigentes[0].id_lote if lotes_vigentes else None,
+                "id_lote": primero.id_lote if primero else None,
                 "destino": f"recepcion.html?insumo={ins.id_insumo}",
                 "insumo": ins.nombre,
-                "lote": lote_ref,
+                "lote": codigo_insumo(ins.id_insumo),
                 "vencimiento": f"Mínimo: {minimo:g} {ins.unidad_medida}",
                 "vencimiento_tipo": "neutro",
                 "cantidad_restante": f"{stock_total:g} {ins.unidad_medida}",
@@ -187,8 +179,9 @@ def obtener_resumen_dia(db: Session = Depends(get_db)):
         db.query(LoteInsumo)
         .filter(
             LoteInsumo.cantidad_disponible > 0,
-            LoteInsumo.caducidad != None,
-            LoteInsumo.caducidad <= limite_caducidad
+            # por vencer (<= 5 días), vencidos, o marcados Caducado aunque su fecha no llegue
+            ((LoteInsumo.caducidad != None) & (LoteInsumo.caducidad <= limite_caducidad))
+            | (LoteInsumo.estado == LOTE_CADUCADO)
         )
         .order_by(LoteInsumo.caducidad.asc())
         .all()
@@ -200,11 +193,14 @@ def obtener_resumen_dia(db: Session = Depends(get_db)):
         ins = db.query(Insumo).filter(Insumo.id_insumo == lote.id_insumo).first()
         if not ins:
             continue
-        dias = (lote.caducidad - hoy).days
+        dias = (lote.caducidad - hoy).days if lote.caducidad is not None else None
         codigo_lote = lote.numero_factura or f"LOTE-{lote.id_lote:03d}"
 
-        if dias < 0:
-            texto_venc = "Venció ayer" if dias == -1 else f"Venció hace {abs(dias)} días"
+        if estado_lote(lote, hoy) == LOTE_CADUCADO:
+            if dias is not None and dias < 0:
+                texto_venc = "Venció ayer" if dias == -1 else f"Venció hace {abs(dias)} días"
+            else:
+                texto_venc = "Bloqueado (Caducado)"
             alertas.insert(0, {
                 "id_insumo": ins.id_insumo,
                 "id_lote": lote.id_lote,
@@ -283,20 +279,11 @@ def obtener_inventario_semaforo(db: Session = Depends(get_db)):
     resultado = []
     resumen = {"verde": 0, "amarillo": 0, "rojo": 0}
 
+    existencias = existencias_vigentes(db, hoy)   # RF 10: excluye Caducado y Agotado (misma función que Caja)
     for ins in insumos:
-        lotes = (
-            db.query(LoteInsumo)
-            .filter(
-                LoteInsumo.id_insumo == ins.id_insumo,
-                LoteInsumo.cantidad_disponible > 0,
-                (LoteInsumo.caducidad == None) | (LoteInsumo.caducidad >= hoy)
-            )
-            .order_by(LoteInsumo.caducidad.asc())
-            .all()
-        )
-        existencia_actual = sum(float(l.cantidad_disponible) for l in lotes)
+        existencia_actual = float(existencias.get(ins.id_insumo, 0))
         existencia_minima = float(ins.minimo_reposicion)
-        codigo = lotes[0].numero_factura if lotes and lotes[0].numero_factura else f"INS-{ins.id_insumo:03d}"
+        codigo = codigo_insumo(ins.id_insumo)
 
         estado = calcular_estado_semaforo(existencia_actual, existencia_minima)
         resumen[estado["color"]] += 1

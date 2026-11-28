@@ -66,7 +66,8 @@ function renderizarTabla() {
 
     return `
       <tr class="${claseFila}" data-lote="${l.id_lote}">
-        <td><strong>${escaparHtml(l.insumo)}</strong></td>
+        <td><strong>${escaparHtml(l.insumo)}</strong>
+          <span class="sub-venc neutro" title="Suma de los lotes vigentes del insumo (igual que Inventario)">Existencia vigente: ${l.existencia_vigente_insumo} ${escaparHtml(l.unidad)}</span></td>
         <td>${escaparHtml(l.codigo_lote)}</td>
         <td>
           ${formatearFecha(l.caducidad)}
