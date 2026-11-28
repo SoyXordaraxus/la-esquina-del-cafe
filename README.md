@@ -159,6 +159,42 @@ Para apagar el sistema presiona **Ctrl+C** en la ventana negra (así se genera e
 
 La documentación interactiva del API queda en <http://127.0.0.1:8000/docs>.
 
+### Usuario de MySQL dedicado (opcional, recomendado)
+
+La bitácora (RF 13) está protegida con triggers que rechazan cualquier `UPDATE` o `DELETE`
+(`La bitácora es de solo lectura`); el sistema los crea solo al arrancar (`migraciones.py`).
+Si el usuario de MySQL no tiene el permiso `TRIGGER`, el sistema arranca igual y muestra un
+aviso en la consola; para crearlos, ejecuta una vez como `root`:
+`GRANT TRIGGER ON la_esquina_del_cafe.* TO 'usuario'@'localhost';` y reinicia.
+
+Para el uso diario conviene un usuario que **no pueda modificar ni borrar la bitácora**.
+Ojo: en MySQL un `REVOKE` sobre una tabla no anula un `GRANT` dado a toda la base, así que
+los permisos se otorgan **tabla por tabla**, y en `bitacora` solo `SELECT, INSERT`:
+
+```sql
+CREATE USER 'cafe_app'@'localhost' IDENTIFIED BY 'UnaClaveSegura2026';
+GRANT SELECT, INSERT, UPDATE, DELETE ON la_esquina_del_cafe.usuario               TO 'cafe_app'@'localhost';
+GRANT SELECT, INSERT, UPDATE, DELETE ON la_esquina_del_cafe.proveedor             TO 'cafe_app'@'localhost';
+GRANT SELECT, INSERT, UPDATE, DELETE ON la_esquina_del_cafe.insumo                TO 'cafe_app'@'localhost';
+GRANT SELECT, INSERT, UPDATE, DELETE ON la_esquina_del_cafe.lote_insumo           TO 'cafe_app'@'localhost';
+GRANT SELECT, INSERT, UPDATE, DELETE ON la_esquina_del_cafe.producto              TO 'cafe_app'@'localhost';
+GRANT SELECT, INSERT, UPDATE, DELETE ON la_esquina_del_cafe.receta                TO 'cafe_app'@'localhost';
+GRANT SELECT, INSERT, UPDATE, DELETE ON la_esquina_del_cafe.venta                 TO 'cafe_app'@'localhost';
+GRANT SELECT, INSERT, UPDATE, DELETE ON la_esquina_del_cafe.detalle_venta         TO 'cafe_app'@'localhost';
+GRANT SELECT, INSERT, UPDATE, DELETE ON la_esquina_del_cafe.detalle_consumo_peps  TO 'cafe_app'@'localhost';
+GRANT SELECT, INSERT, UPDATE, DELETE ON la_esquina_del_cafe.movimiento_inventario TO 'cafe_app'@'localhost';
+GRANT SELECT, INSERT, UPDATE, DELETE ON la_esquina_del_cafe.merma                 TO 'cafe_app'@'localhost';
+GRANT SELECT, INSERT, UPDATE, DELETE ON la_esquina_del_cafe.corte_caja            TO 'cafe_app'@'localhost';
+GRANT SELECT, INSERT, UPDATE, DELETE ON la_esquina_del_cafe.alerta_inventario     TO 'cafe_app'@'localhost';
+GRANT SELECT, INSERT                 ON la_esquina_del_cafe.bitacora              TO 'cafe_app'@'localhost';
+```
+
+Con este usuario el sistema funciona normalmente, pero no puede crear tablas, columnas ni
+triggers: primero prepara o actualiza la base con `root` (`iniciar.bat` una vez, o
+`python preparar.py bd`) y después cambia `DATABASE_URL` en `.env` a `cafe_app`. Los
+respaldos de MySQL no incluyen los triggers: al restaurar uno, el sistema los vuelve a crear
+al arrancar (con un usuario que tenga el permiso `TRIGGER`).
+
 ---
 
 ## 6. Instalación en Linux, macOS o GitHub Codespaces

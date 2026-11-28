@@ -162,3 +162,12 @@ CREATE TABLE bitacora (
     fecha_hora TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT fk_bitacora_usuario FOREIGN KEY (id_usuario) REFERENCES usuario(id_usuario)
 ) ENGINE=InnoDB;
+
+-- RF 13 / CP-IMP-03: la bitácora es de solo lectura también a nivel de base de datos.
+-- (migraciones.py crea estos triggers en bases ya existentes; en SQLite usa RAISE(ABORT, ...)).
+DELIMITER $$
+CREATE TRIGGER trg_bitacora_no_update BEFORE UPDATE ON bitacora FOR EACH ROW
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'La bitácora es de solo lectura'$$
+CREATE TRIGGER trg_bitacora_no_delete BEFORE DELETE ON bitacora FOR EACH ROW
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'La bitácora es de solo lectura'$$
+DELIMITER ;

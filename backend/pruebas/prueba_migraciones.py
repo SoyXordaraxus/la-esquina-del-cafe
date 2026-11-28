@@ -92,6 +92,16 @@ try:
 except sqlite3.IntegrityError:
     ok(True, "la base migrada rechaza un lote repetido para el mismo insumo")
 
+print("== CP-IMP-03 triggers de la bitácora")
+triggers = {n for (n,) in consulta("SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'bitacora'")}
+ok({"trg_bitacora_no_update", "trg_bitacora_no_delete"} <= triggers, f"la base existente recibe los triggers: {sorted(triggers)}")
+try:
+    with sqlite3.connect(RUTA_BD) as c_:
+        c_.execute("DELETE FROM bitacora")
+    ok(False, "la bitácora migrada no se puede borrar")
+except sqlite3.IntegrityError as e:
+    ok("solo lectura" in str(e), f"la bitácora migrada no se puede borrar: {e}")
+
 print("== preparar.py bd (iniciar.bat) sobre una base existente")
 salida = subprocess.run([sys.executable, "preparar.py", "bd"], cwd=BACKEND, capture_output=True, text=True,
                         env={**os.environ, "DATABASE_URL": f"sqlite:///{RUTA_BD}"})

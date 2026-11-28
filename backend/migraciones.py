@@ -130,9 +130,48 @@ def _paso_codigo_lote(conn: Connection, ctx: Contexto) -> None:
         ctx.aplicados.append("lote_insumo: índice único (id_insumo, codigo_lote)")
 
 
+MENSAJE_BITACORA = "La bitácora es de solo lectura"
+TRIGGERS_BITACORA = {
+    "trg_bitacora_no_update": "UPDATE",
+    "trg_bitacora_no_delete": "DELETE",
+}
+AVISO_SIN_PERMISO_TRIGGER = (
+    "No se pudieron crear los triggers que protegen la bitácora (RF 13): el usuario de MySQL no tiene "
+    "permiso TRIGGER. El sistema funciona igual, pero la bitácora no queda bloqueada en la base de datos. "
+    "Otórgalo con:  GRANT TRIGGER ON la_esquina_del_cafe.* TO 'usuario'@'localhost';  (ver README, "
+    "sección «Usuario de MySQL dedicado»)."
+)
+
+
+def _paso_triggers_bitacora(conn: Connection, ctx: Contexto) -> None:
+    """CP-IMP-03 (RF 13): la bitácora no se puede modificar ni borrar, tampoco desde fuera del sistema."""
+    if "bitacora" not in ctx.tablas:
+        return
+    for nombre, operacion in TRIGGERS_BITACORA.items():
+        if _existe_trigger(conn, ctx, nombre):
+            continue
+        if ctx.motor == "mysql":
+            ddl = (f"CREATE TRIGGER {nombre} BEFORE {operacion} ON bitacora FOR EACH ROW "
+                   f"SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '{MENSAJE_BITACORA}'")
+        else:
+            ddl = (f"CREATE TRIGGER IF NOT EXISTS {nombre} BEFORE {operacion} ON bitacora "
+                   f"BEGIN SELECT RAISE(ABORT, '{MENSAJE_BITACORA}'); END")
+        try:
+            conn.execute(text(ddl))
+        except Exception as error:   # p. ej. MySQL sin permiso TRIGGER: no se detiene el arranque
+            if ctx.motor == "mysql":
+                if AVISO_SIN_PERMISO_TRIGGER not in ctx.avisos:
+                    ctx.avisos.append(AVISO_SIN_PERMISO_TRIGGER)
+                logger.debug("Detalle al crear %s: %s", nombre, error)
+                continue
+            raise
+        ctx.aplicados.append(f"bitacora: trigger {nombre} (bloquea {operacion})")
+
+
 PASOS: List[Callable[[Connection, Contexto], None]] = [
     _paso_estados_lote,
     _paso_codigo_lote,
+    _paso_triggers_bitacora,
 ]
 
 
