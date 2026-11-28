@@ -194,7 +194,7 @@ def obtener_resumen_dia(db: Session = Depends(get_db)):
         if not ins:
             continue
         dias = (lote.caducidad - hoy).days if lote.caducidad is not None else None
-        codigo_lote = lote.numero_factura or f"LOTE-{lote.id_lote:03d}"
+        codigo_lote = lote.codigo_lote
 
         if estado_lote(lote, hoy) == LOTE_CADUCADO:
             if dias is not None and dias < 0:

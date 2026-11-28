@@ -60,7 +60,15 @@
             </div>
 
             <div>
-              <label for="rec-factura" style="display:block; font-weight:600; margin-bottom:6px;">No. Factura *</label>
+              <label for="rec-lote" style="display:block; font-weight:600; margin-bottom:6px;">Lote *</label>
+              <!-- RF 4: código del lote del proveedor; letras, números y guiones (3 a 30) -->
+              <input type="text" id="rec-lote" pattern="[A-Za-z0-9\-]{3,30}" minlength="3" maxlength="30" required
+                     placeholder="LA-011126" title="De 3 a 30 letras, números o guiones (ej. LA-011126)" autocomplete="off"
+                     style="width:100%; padding:10px; border-radius:8px; border:1px solid #d6cec2; text-transform:uppercase;">
+            </div>
+
+            <div>
+              <label for="rec-factura" style="display:block; font-weight:600; margin-bottom:6px;">No. de factura/nota *</label>
               <!-- RF 18: prefijo fijo "FAC-" + 3 a 8 dígitos -->
               <div style="display:flex; align-items:stretch;">
                 <span style="padding:10px; border:1px solid #d6cec2; border-right:none; border-radius:8px 0 0 8px; background:#f5f0eb; font-weight:600; color:#5c4d3c;">FAC-</span>
@@ -89,7 +97,7 @@
                   <th style="padding:10px;">Recibido</th>
                   <th style="padding:10px;">Disponible</th>
                   <th style="padding:10px;">Caducidad</th>
-                  <th style="padding:10px;">Factura</th>
+                  <th style="padding:10px;">Factura/nota</th>
                 </tr>
               </thead>
               <tbody id="tabla-lotes-body">

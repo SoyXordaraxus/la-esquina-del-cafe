@@ -59,11 +59,11 @@ with SessionLocal() as db:
     hoy = hoy_local()
     db.add_all([
         LoteInsumo(id_insumo=ID_LECHE, cantidad_recibida=2000, cantidad_disponible=2000, costo_unitario=20,
-                   caducidad=hoy + timedelta(days=5), numero_factura="FAC-7001", estado="Vigente"),
+                   caducidad=hoy + timedelta(days=5), numero_factura="FAC-7001", codigo_lote="FAC-7001", estado="Vigente"),
         LoteInsumo(id_insumo=ID_LECHE, cantidad_recibida=5000, cantidad_disponible=5000, costo_unitario=20,
-                   caducidad=hoy - timedelta(days=1), numero_factura="FAC-7002", estado="Vigente"),   # vencido por fecha
+                   caducidad=hoy - timedelta(days=1), numero_factura="FAC-7002", codigo_lote="FAC-7002", estado="Vigente"),   # vencido por fecha
         LoteInsumo(id_insumo=ID_LECHE, cantidad_recibida=5000, cantidad_disponible=5000, costo_unitario=20,
-                   caducidad=hoy + timedelta(days=5), numero_factura="FAC-7003", estado="Caducado"),     # marcado Caducado
+                   caducidad=hoy + timedelta(days=5), numero_factura="FAC-7003", codigo_lote="FAC-7003", estado="Caducado"),     # marcado Caducado
     ])
     db.commit()
 
@@ -101,8 +101,13 @@ with SessionLocal() as db:
 cad = str(hoy_local() + timedelta(days=5))
 
 
+_lotes_usados = iter(range(1, 1000))
+
+
 def recibir(factura, id_insumo=None, **extra):
-    cuerpo = {"id_insumo": id_insumo or ID_PAN, "cantidad_ingresada": 1, "unidad_compra": "paq", "costo_unitario": 60, "caducidad": cad, **extra}
+    # Cada recepción con un lote distinto (RF 4): esta prueba revisa solo la factura
+    cuerpo = {"id_insumo": id_insumo or ID_PAN, "cantidad_ingresada": 1, "unidad_compra": "paq", "costo_unitario": 60, "caducidad": cad,
+              "codigo_lote": f"PR-{next(_lotes_usados):03d}", **extra}
     if factura is not ...:
         cuerpo["numero_factura"] = factura
     return c.post("/api/almacen/recepcion", headers=K, json=cuerpo)
@@ -137,7 +142,7 @@ with SessionLocal() as db:
     ok(all(re.fullmatch(r"FAC-\d{3,8}", f or "") for f in facturas), "todos los lotes del seed (y de esta prueba) usan FAC-####")
     # Un lote viejo con otro formato no estorba: se puede seguir vendiendo/listando
     db.add(LoteInsumo(id_insumo=ID_PAN, cantidad_recibida=5, cantidad_disponible=5, costo_unitario=60,
-                      caducidad=hoy_local() + timedelta(days=5), numero_factura="LA-001", estado="Vigente"))
+                      caducidad=hoy_local() + timedelta(days=5), numero_factura="LA-001", codigo_lote="LA-001", estado="Vigente"))
     db.commit()
 ok(c.get("/api/almacen/lotes", headers=A).status_code == 200 and any(l["numero_factura"] == "LA-001" for l in c.get("/api/almacen/lotes", headers=A).json()["lotes"]),
    "un lote antiguo con «LA-001» se sigue listando (solo se validan los nuevos)")
@@ -263,6 +268,7 @@ function contexto(pagina, respuestas) {
   Object.assign(rc.document.getElementById("rec-cantidad"), { value: "1" });
   Object.assign(rc.document.getElementById("rec-unidad"), { value: "paq" });
   Object.assign(rc.document.getElementById("rec-costo"), { value: "60" });
+  Object.assign(rc.document.getElementById("rec-lote"), { value: " la-011126 " });
   const enviar = () => Promise.all(rc.oyentes["form-recepcion:submit"].map(f => f({ preventDefault() {} })));
   fac.value = "12";
   await enviar();
@@ -302,6 +308,7 @@ function contexto(pagina, respuestas) {
         ok(res["facturaFiltrada"] == "1045", f"el input de factura solo deja dígitos (pegar «FAC-10a45» -> «{res['facturaFiltrada']}»)")
         ok(res["postCorto"] == 0 and "3 a 8 d" in res["msgCorto"], "factura con menos de 3 dígitos no se envía y muestra aviso")
         ok(res["cuerpoRecepcion"] and res["cuerpoRecepcion"]["numero_factura"] == "FAC-1045", f"se envía numero_factura «FAC-1045»: {res['cuerpoRecepcion']}")
+        ok(res["cuerpoRecepcion"] and res["cuerpoRecepcion"].get("codigo_lote") == "LA-011126", "y el lote por separado, en mayúsculas: «LA-011126»")
 
 print()
 print("RESULTADO:", "TODO OK" if not fallas else f"{len(fallas)} FALLA(S)")

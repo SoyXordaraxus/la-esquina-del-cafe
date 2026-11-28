@@ -35,14 +35,16 @@ CREATE TABLE insumo (
 CREATE TABLE lote_insumo (
     id_lote INT AUTO_INCREMENT PRIMARY KEY,
     id_insumo INT NOT NULL,
+    codigo_lote VARCHAR(30) NOT NULL,             -- Lote del proveedor (RF 4), único por insumo
     id_proveedor INT NULL,
     cantidad_recibida DECIMAL(10,2) NOT NULL,
     cantidad_disponible DECIMAL(10,2) NOT NULL,
     costo_unitario DECIMAL(10,2) NOT NULL,
     fecha_entrada TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     caducidad DATE NULL,
-    numero_factura VARCHAR(50) NULL,
+    numero_factura VARCHAR(50) NULL,              -- No. de factura o nota (Diseño v2.1)
     estado VARCHAR(20) NOT NULL DEFAULT 'Vigente', -- 'Vigente' | 'Agotado' | 'Caducado' (RF 5, RF 6)
+    CONSTRAINT uq_lote_insumo_codigo UNIQUE (id_insumo, codigo_lote),
     CONSTRAINT fk_lote_insumo FOREIGN KEY (id_insumo) REFERENCES insumo(id_insumo),
     CONSTRAINT fk_lote_proveedor FOREIGN KEY (id_proveedor) REFERENCES proveedor(id_proveedor)
 ) ENGINE=InnoDB;

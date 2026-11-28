@@ -90,8 +90,49 @@ def _paso_estados_lote(conn: Connection, ctx: Contexto) -> None:
             ctx.aplicados.append(f"lote_insumo.estado: DEFAULT '{LOTE_VIGENTE}'")
 
 
+def _paso_codigo_lote(conn: Connection, ctx: Contexto) -> None:
+    """
+    CP-FUN-04 (RF 4): lote_insumo.codigo_lote, obligatorio y único por insumo.
+    Filas existentes: numero_factura (hasta 30 caracteres) o L-{id_lote} si está vacío;
+    si dos lotes del mismo insumo quedarían con el mismo código, al repetido se le agrega -{id_lote}.
+    MySQL: la columna queda NOT NULL. SQLite no permite agregar NOT NULL a una columna
+    existente: ahí la obligatoriedad la valida el servicio (en bases nuevas create_all sí la crea NOT NULL).
+    """
+    if "lote_insumo" not in ctx.tablas:
+        return
+    _agregar_columna(conn, ctx, "lote_insumo", "codigo_lote", {"mysql": "VARCHAR(30) NULL", "sqlite": "VARCHAR(30)"})
+
+    pendientes = conn.execute(text(
+        "SELECT id_lote, id_insumo, numero_factura FROM lote_insumo "
+        "WHERE codigo_lote IS NULL OR TRIM(codigo_lote) = '' ORDER BY id_lote"
+    )).all()
+    if pendientes:
+        usados = {(i, (c or "").upper()) for i, c in conn.execute(
+            text("SELECT id_insumo, codigo_lote FROM lote_insumo WHERE codigo_lote IS NOT NULL")).all()}
+        for id_lote, id_insumo, factura in pendientes:
+            codigo = ((factura or "").strip()[:30]) or f"L-{id_lote}"
+            if (id_insumo, codigo.upper()) in usados:
+                codigo = f"{codigo[:30 - len(str(id_lote)) - 1]}-{id_lote}"
+            usados.add((id_insumo, codigo.upper()))
+            conn.execute(text("UPDATE lote_insumo SET codigo_lote = :c WHERE id_lote = :i"), {"c": codigo, "i": id_lote})
+        ctx.aplicados.append(f"lote_insumo.codigo_lote: {len(pendientes)} lote(s) con código tomado de la factura o L-{{id}}")
+
+    if ctx.motor == "mysql":
+        nulo = conn.execute(text(
+            "SELECT IS_NULLABLE FROM information_schema.COLUMNS "
+            "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'lote_insumo' AND COLUMN_NAME = 'codigo_lote'"
+        )).scalar()
+        if nulo == "YES":
+            conn.execute(text("ALTER TABLE lote_insumo MODIFY codigo_lote VARCHAR(30) NOT NULL"))
+            ctx.aplicados.append("lote_insumo.codigo_lote: NOT NULL")
+    if not _existe_indice(conn, "lote_insumo", "uq_lote_insumo_codigo"):
+        conn.execute(text("CREATE UNIQUE INDEX uq_lote_insumo_codigo ON lote_insumo (id_insumo, codigo_lote)"))
+        ctx.aplicados.append("lote_insumo: índice único (id_insumo, codigo_lote)")
+
+
 PASOS: List[Callable[[Connection, Contexto], None]] = [
     _paso_estados_lote,
+    _paso_codigo_lote,
 ]
 
 

@@ -92,6 +92,7 @@ def poblar_base(con_ventas: bool = True):
                 id_insumo=ins.id_insumo, id_proveedor=prov.id_proveedor,
                 cantidad_recibida=recibida, cantidad_disponible=disponible, costo_unitario=costo,
                 caducidad=hoy + timedelta(days=dias_cad), numero_factura=factura, estado=estado,
+                codigo_lote="L-" + factura.split("-")[1],   # FAC-1001 -> lote L-1001
                 fecha_entrada=fecha_entrada or ahora,
             )
 

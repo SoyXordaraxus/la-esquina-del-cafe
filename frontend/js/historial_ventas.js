@@ -125,8 +125,10 @@ async function verDetalle(idVenta) {
   document.getElementById("detalle-titulo").textContent = `Venta #${v.id_venta} · ${v.estado}`;
   const productos = v.detalles.map(d =>
     `<li>${d.cantidad} × ${escaparHtml(d.nombre)} a ${dinero(d.precio_unitario)} = ${dinero(d.subtotal)}</li>`).join("");
-  const insumos = (v.insumos_consumidos || []).map(i =>
-    `<li>${escaparHtml(i.insumo)}: ${i.cantidad} ${escaparHtml(i.unidad || "")}</li>`).join("");
+  const insumos = (v.insumos_consumidos || []).map(i => {
+    const lotes = (i.lotes || []).map(l => `lote ${escaparHtml(l.codigo_lote)}: ${l.cantidad}`).join(", ");
+    return `<li>${escaparHtml(i.insumo)}: ${i.cantidad} ${escaparHtml(i.unidad || "")}${lotes ? ` <small>(${lotes})</small>` : ""}</li>`;
+  }).join("");
 
   document.getElementById("detalle-cuerpo").innerHTML = `
     <p>${fechaLegible(v.fecha)} · Atendió: ${escaparHtml(v.usuario)}</p>

@@ -402,16 +402,24 @@ def _venta_a_dict(db: Session, venta: Venta, con_insumos: bool) -> dict:
     if con_insumos:
         # Lo que realmente se descontó (receta vigente al momento de vender).
         consumidos = defaultdict(Decimal)
-        for id_insumo, _id_lote, cantidad, _costo in _consumos_de_venta(db, venta.id_venta):
+        por_lote = defaultdict(lambda: defaultdict(Decimal))   # id_insumo -> id_lote -> cantidad
+        for id_insumo, id_lote, cantidad, _costo in _consumos_de_venta(db, venta.id_venta):
             consumidos[id_insumo] += cantidad
+            por_lote[id_insumo][id_lote] += cantidad
         datos["insumos_consumidos"] = []
         for id_insumo, cantidad in consumidos.items():
             insumo = db.get(Insumo, id_insumo)
+            lotes = []
+            for id_lote, cant_lote in por_lote[id_insumo].items():
+                lote = db.get(LoteInsumo, id_lote)
+                lotes.append({"id_lote": id_lote, "codigo_lote": lote.codigo_lote if lote else f"#{id_lote}",
+                              "cantidad": float(cant_lote)})
             datos["insumos_consumidos"].append({
                 "id_insumo": id_insumo,
                 "insumo": insumo.nombre if insumo else str(id_insumo),
                 "unidad": insumo.unidad_medida if insumo else None,
                 "cantidad": float(cantidad),
+                "lotes": lotes,   # consumo PEPS: de qué lote salió cada parte (RF 4, RF 5)
             })
     return datos
 

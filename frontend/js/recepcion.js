@@ -73,7 +73,7 @@ async function cargarTablaLotes() {
 
     tbody.innerHTML = lotes.map(l => `
       <tr style="border-bottom:1px solid #eee;">
-        <td style="padding:10px; font-weight:600;">#L-${l.id_lote}</td>
+        <td style="padding:10px; font-weight:600;">${escaparHtml(l.codigo_lote)}</td>
         <td style="padding:10px;">${escaparHtml(l.insumo)}</td>
         <td style="padding:10px;">${escaparHtml(l.proveedor)}</td>
         <td style="padding:10px;">${l.cantidad_recibida} ${escaparHtml(l.unidad)}</td>
@@ -85,6 +85,13 @@ async function cargarTablaLotes() {
   } catch (err) {
     tbody.innerHTML = `<tr><td colspan="7" style="padding:12px; color:#b91c1c;">Error al conectar con el servidor.</td></tr>`;
   }
+}
+
+// RF 4: código de lote del proveedor (mismas reglas que el backend; el backend manda)
+const PATRON_LOTE = /^[A-Z0-9-]{3,30}$/;
+
+function normalizarLote(texto) {
+  return String(texto || "").trim().toUpperCase();
 }
 
 // Acepta lo que se pegue (ej. "FAC-1045") y deja solo los dígitos, máximo 8
@@ -109,6 +116,12 @@ document.addEventListener("DOMContentLoaded", () => {
     const provVal = document.getElementById("rec-proveedor").value;
     const cadVal = document.getElementById("rec-caducidad").value;
 
+    const codigoLote = normalizarLote(document.getElementById("rec-lote").value);
+    if (!PATRON_LOTE.test(codigoLote)) {
+      mostrarMensajeRecepcion("El lote debe tener de 3 a 30 caracteres y usar solo letras, números y guiones (ej. LA-011126).", true);
+      return;
+    }
+
     const digitos = soloDigitosFactura(document.getElementById("rec-factura").value);
     if (!/^\d{3,8}$/.test(digitos)) {
       mostrarMensajeRecepcion("El número de factura debe tener de 3 a 8 dígitos (ej. FAC-1045).", true);
@@ -122,6 +135,7 @@ document.addEventListener("DOMContentLoaded", () => {
       unidad_compra: document.getElementById("rec-unidad").value,
       costo_unitario: parseFloat(document.getElementById("rec-costo").value),
       caducidad: cadVal || null,
+      codigo_lote: codigoLote,
       numero_factura: `FAC-${digitos}`
     };
 
@@ -138,7 +152,7 @@ document.addEventListener("DOMContentLoaded", () => {
         return;
       }
 
-      mostrarMensajeRecepcion(`${data.mensaje}: +${data.cantidad_guardada} ${data.unidad_base} de ${data.insumo}`);
+      mostrarMensajeRecepcion(`${data.mensaje}: +${data.cantidad_guardada} ${data.unidad_base} de ${data.insumo} (lote ${data.codigo_lote})`);
       document.getElementById("form-recepcion").reset();
       actualizarUnidadPorDefecto();
       cargarTablaLotes();

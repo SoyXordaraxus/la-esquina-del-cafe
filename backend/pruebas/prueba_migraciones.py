@@ -79,6 +79,19 @@ ok(consulta("SELECT estado FROM lote_insumo ORDER BY id_lote") == [("Vigente",),
    f"'Disponible' -> 'Vigente'; 'Agotado' se conserva: {consulta('SELECT estado FROM lote_insumo ORDER BY id_lote')}")
 ok(consulta("SELECT count(*) FROM lote_insumo WHERE estado = 'Disponible'") == [(0,)], "ya no quedan lotes 'Disponible'")
 
+print("== CP-FUN-04 codigo_lote")
+ok(consulta("SELECT codigo_lote FROM lote_insumo ORDER BY id_lote") == [("LE-001",), ("L-2",)],
+   f"lotes existentes: código tomado de la factura o L-{{id}}: {consulta('SELECT codigo_lote FROM lote_insumo ORDER BY id_lote')}")
+indices = [n for (n,) in consulta("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'lote_insumo'")]
+ok("uq_lote_insumo_codigo" in indices, "índice único (id_insumo, codigo_lote)")
+try:
+    with sqlite3.connect(RUTA_BD) as c_:
+        c_.execute("INSERT INTO lote_insumo (id_insumo, codigo_lote, cantidad_recibida, cantidad_disponible, costo_unitario, estado) "
+                   "VALUES (1, 'LE-001', 1, 1, 1, 'Vigente')")
+    ok(False, "la base migrada rechaza un lote repetido para el mismo insumo")
+except sqlite3.IntegrityError:
+    ok(True, "la base migrada rechaza un lote repetido para el mismo insumo")
+
 print("== preparar.py bd (iniciar.bat) sobre una base existente")
 salida = subprocess.run([sys.executable, "preparar.py", "bd"], cwd=BACKEND, capture_output=True, text=True,
                         env={**os.environ, "DATABASE_URL": f"sqlite:///{RUTA_BD}"})

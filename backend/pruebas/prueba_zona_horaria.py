@@ -94,9 +94,9 @@ ok(db.query(Bitacora).filter(Bitacora.accion == "VENTA_REGISTRADA").one().fecha_
 print("== Caducidades con fecha de México")
 ins = db.query(Insumo).filter_by(nombre="Pan para panini").one()
 db.add(LoteInsumo(id_insumo=ins.id_insumo, cantidad_recibida=5, cantidad_disponible=5, costo_unitario=60,
-                  caducidad=date(2026, 11, 22), numero_factura="TZ-MANANA", estado="Vigente"))
+                  caducidad=date(2026, 11, 22), numero_factura="TZ-MANANA", codigo_lote="TZ-MANANA", estado="Vigente"))
 db.add(LoteInsumo(id_insumo=ins.id_insumo, cantidad_recibida=5, cantidad_disponible=5, costo_unitario=60,
-                  caducidad=date(2026, 11, 21), numero_factura="TZ-HOY", estado="Vigente"))
+                  caducidad=date(2026, 11, 21), numero_factura="TZ-HOY", codigo_lote="TZ-HOY", estado="Vigente"))
 db.commit()
 lotes = {l["codigo_lote"]: l for l in c.get("/api/almacen/lotes", headers=A).json()["lotes"]}
 ok(lotes["TZ-MANANA"]["texto_vencimiento"] == "Vence mañana", f"caduca 22/11 -> {lotes['TZ-MANANA']['texto_vencimiento']} (en UTC diría 'Vence hoy')")
@@ -104,7 +104,7 @@ ok(lotes["TZ-HOY"]["texto_vencimiento"] == "Vence hoy" and lotes["TZ-HOY"]["esta
    f"caduca 21/11 -> {lotes['TZ-HOY']['texto_vencimiento']} / {lotes['TZ-HOY']['estado']} (en UTC ya estaría caducado)")
 rec = c.post("/api/almacen/recepcion", headers=K, json={
     "id_insumo": ins.id_insumo, "cantidad_ingresada": 1, "unidad_compra": "pza",
-    "costo_unitario": 6, "caducidad": DIA_NEGOCIO, "numero_factura": "FAC-9001"})
+    "costo_unitario": 6, "caducidad": DIA_NEGOCIO, "numero_factura": "FAC-9001", "codigo_lote": "TZ-9001"})
 ok(rec.status_code == 201, f"recepción con caducidad de hoy (México) aceptada -> {rec.status_code}")
 semaforo = c.get("/api/inventario/semaforo", headers=A)
 ok(semaforo.status_code == 200, "semáforo responde")

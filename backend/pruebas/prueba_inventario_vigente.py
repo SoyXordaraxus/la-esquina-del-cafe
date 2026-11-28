@@ -145,10 +145,10 @@ with SessionLocal() as db:
     hoy = hoy_local()
     # Marcado Caducado (RF 6, bloqueado para ventas) aunque su fecha aún no llega
     db.add(LoteInsumo(id_insumo=IDS["Azúcar"], cantidad_recibida=5000, cantidad_disponible=5000, costo_unitario=26,
-                      caducidad=hoy + timedelta(days=30), numero_factura="FAC-9002", estado="Caducado"))
+                      caducidad=hoy + timedelta(days=30), numero_factura="FAC-9002", codigo_lote="FAC-9002", estado="Caducado"))
     # Vencido por fecha pero todavía con estado Vigente (la sincronización lo pasa a Caducado)
     db.add(LoteInsumo(id_insumo=IDS["Harina de trigo"], cantidad_recibida=700, cantidad_disponible=700, costo_unitario=18,
-                      caducidad=hoy - timedelta(days=1), numero_factura="FAC-9003", estado="Vigente"))
+                      caducidad=hoy - timedelta(days=1), numero_factura="FAC-9003", codigo_lote="FAC-9003", estado="Vigente"))
     db.commit()
 final = coinciden("con lotes Caducado/vencidos")
 ok(final["Azúcar"] == tras_cancel["Azúcar"] and final["Harina de trigo"] == tras_cancel["Harina de trigo"],

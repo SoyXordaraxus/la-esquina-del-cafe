@@ -42,8 +42,26 @@ def normalizar_factura(texto: Optional[str]) -> str:
     return valor
 
 
+# RF 4: código de lote del proveedor: letras, números y guiones, de 3 a 30 caracteres.
+PATRON_LOTE = re.compile(r"^[A-Z0-9-]{3,30}$")
+
+
+def normalizar_lote(texto: Optional[str]) -> str:
+    """Quita espacios y pasa a mayúsculas; lanza 400 si falta o no cumple el formato."""
+    valor = (texto or "").strip().upper()
+    if not valor:
+        raise HTTPException(status_code=400, detail="El lote es obligatorio (ej. LA-011126).")
+    if not PATRON_LOTE.fullmatch(valor):
+        raise HTTPException(
+            status_code=400,
+            detail="El lote debe tener de 3 a 30 caracteres y usar solo letras, números y guiones (ej. LA-011126).",
+        )
+    return valor
+
+
 class EntradaLoteSchema(BaseModel):
     id_insumo: int
+    codigo_lote: Optional[str] = None        # obligatorio; se valida con mensaje de negocio
     id_proveedor: Optional[int] = None
     cantidad_ingresada: float
     unidad_compra: str
@@ -156,7 +174,7 @@ def listar_lotes(db: Session = Depends(get_db)):
 
         resultado.append({
             "id_lote": l.id_lote,
-            "codigo_lote": l.numero_factura or f"LOTE-{l.id_lote:04d}",
+            "codigo_lote": l.codigo_lote,
             "id_insumo": l.id_insumo,
             "insumo": ins.nombre if ins else f"Insumo #{l.id_insumo}",
             "unidad": ins.unidad_medida if ins else "",
@@ -225,10 +243,22 @@ def registrar_entrada_lote(datos: EntradaLoteSchema, db: Session = Depends(get_d
         raise HTTPException(status_code=409, detail="Esa factura ya fue registrada para este insumo.")
     datos.numero_factura = factura
 
+    codigo_lote = normalizar_lote(datos.codigo_lote)
+    lote_repetido = db.query(LoteInsumo.id_lote).filter(
+        LoteInsumo.id_insumo == insumo.id_insumo,
+        func.upper(func.trim(LoteInsumo.codigo_lote)) == codigo_lote,
+    ).first()
+    if lote_repetido:
+        raise HTTPException(
+            status_code=409,
+            detail=f"El lote {codigo_lote} ya está registrado para «{insumo.nombre}». Revisa el código del lote.",
+        )
+
     cantidad_convertida = convertir_a_unidad_base(datos.cantidad_ingresada, datos.unidad_compra, insumo)
 
     nuevo_lote = LoteInsumo(
         id_insumo=insumo.id_insumo,
+        codigo_lote=codigo_lote,
         id_proveedor=datos.id_proveedor,
         cantidad_recibida=cantidad_convertida,
         cantidad_disponible=cantidad_convertida,
@@ -246,12 +276,12 @@ def registrar_entrada_lote(datos: EntradaLoteSchema, db: Session = Depends(get_d
         id_usuario=datos.id_usuario,
         tipo_movimiento="Entrada",
         cantidad=cantidad_convertida,
-        motivo=f"Recepción de lote #{nuevo_lote.id_lote} - Factura: {datos.numero_factura or 'S/N'}",
+        motivo=f"Recepción del lote {codigo_lote} (#{nuevo_lote.id_lote}) - Factura: {datos.numero_factura or 'S/N'}",
     ))
     db.add(Bitacora(
         id_usuario=datos.id_usuario,
         accion="ENTRADA_INSUMO",
-        detalle=f"{insumo.nombre} · +{cantidad_convertida:g} {insumo.unidad_medida} · Lote #{nuevo_lote.id_lote}",
+        detalle=f"{insumo.nombre} · +{cantidad_convertida:g} {insumo.unidad_medida} · Lote {codigo_lote} · Factura {datos.numero_factura}",
     ))
 
     db.commit()
@@ -260,6 +290,7 @@ def registrar_entrada_lote(datos: EntradaLoteSchema, db: Session = Depends(get_d
     return {
         "mensaje": "Lote registrado correctamente en inventario PEPS",
         "id_lote": nuevo_lote.id_lote,
+        "codigo_lote": nuevo_lote.codigo_lote,
         "insumo": insumo.nombre,
         "cantidad_guardada": float(nuevo_lote.cantidad_disponible),
         "unidad_base": insumo.unidad_medida,
@@ -276,9 +307,11 @@ def listar_mermas(db: Session = Depends(get_db)):
     for m in mermas:
         ins = db.query(Insumo).filter(Insumo.id_insumo == m.id_insumo).first()
         usr = db.query(Usuario).filter(Usuario.id_usuario == m.id_usuario).first()
+        lote = db.get(LoteInsumo, m.id_lote) if m.id_lote else None
         resultado.append({
             "id_merma": m.id_merma,
             "id_lote": m.id_lote,
+            "codigo_lote": lote.codigo_lote if lote else None,
             "insumo": ins.nombre if ins else f"Insumo #{m.id_insumo}",
             "unidad": ins.unidad_medida if ins else "",
             "cantidad": float(m.cantidad),
@@ -357,12 +390,12 @@ def registrar_merma(datos: RegistroMermaSchema, db: Session = Depends(get_db), a
         id_usuario=datos.id_usuario,
         tipo_movimiento="Merma",
         cantidad=datos.cantidad,
-        motivo=f"Merma ({datos.motivo}) - Lote #{lote.id_lote}",
+        motivo=f"Merma ({datos.motivo}) - Lote {lote.codigo_lote} (#{lote.id_lote})",
     ))
     db.add(Bitacora(
         id_usuario=datos.id_usuario,
         accion="MERMA_REGISTRADA",
-        detalle=f"{ins.nombre if ins else 'Insumo'} · -{datos.cantidad:g} {ins.unidad_medida if ins else ''} · {datos.motivo}",
+        detalle=f"{ins.nombre if ins else 'Insumo'} · -{datos.cantidad:g} {ins.unidad_medida if ins else ''} · Lote {lote.codigo_lote} · {datos.motivo}",
     ))
 
     db.commit()

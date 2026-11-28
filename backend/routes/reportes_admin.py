@@ -133,13 +133,15 @@ def _construir_datos_reporte(tipo: str, fecha_inicio: date, fecha_fin: date, db:
         )
         insumos = {}
         lotes = {}
-        acumulado = {}   # id_insumo -> {"cantidad", "costo"}
+        acumulado = {}   # id_insumo -> {"cantidad", "costo", "lotes"}
         for m in movs:
             ins = insumos.setdefault(m.id_insumo, db.get(Insumo, m.id_insumo))
             lote = lotes.setdefault(m.id_lote, db.get(LoteInsumo, m.id_lote) if m.id_lote else None)
-            a = acumulado.setdefault(m.id_insumo, {"cantidad": 0.0, "costo": 0.0})
+            a = acumulado.setdefault(m.id_insumo, {"cantidad": 0.0, "costo": 0.0, "lotes": []})
             a["cantidad"] += float(m.cantidad)
             a["costo"] += float(m.cantidad) * _costo_base_lote(lote, ins)
+            if lote is not None and lote.codigo_lote not in a["lotes"]:
+                a["lotes"].append(lote.codigo_lote)
 
         filas = []
         por_unidad = {}
@@ -155,14 +157,15 @@ def _construir_datos_reporte(tipo: str, fecha_inicio: date, fecha_fin: date, db:
                 numero(a["cantidad"]),
                 unidad,
                 dinero(a["costo"]),
+                ", ".join(a["lotes"]),
             ])
         return {
             "titulo": "Reporte de Consumo de Insumos",
-            "columnas": ["Insumo", "Categoría", "Cantidad consumida", "Unidad", "Costo"],
-            "alineacion": ["L", "L", "R", "L", "R"],
+            "columnas": ["Insumo", "Categoría", "Cantidad consumida", "Unidad", "Costo", "Lotes"],
+            "alineacion": ["L", "L", "R", "L", "R", "L"],
             "filas": filas,
             # Cantidades de unidades distintas no se suman: se desglosan por unidad
-            "total": ["TOTAL", "", cantidades_por_unidad(por_unidad), "", dinero(costo_total)],
+            "total": ["TOTAL", "", cantidades_por_unidad(por_unidad), "", dinero(costo_total), ""],
             "resumen": {"insumos_distintos": len(filas), "cantidad_por_unidad": {u: round(v, 2) for u, v in por_unidad.items()},
                         "costo_total": round(costo_total, 2)},
         }
@@ -179,6 +182,7 @@ def _construir_datos_reporte(tipo: str, fecha_inicio: date, fecha_fin: date, db:
         total_perdida = 0.0
         for m in mermas:
             ins = db.get(Insumo, m.id_insumo)
+            lote = db.get(LoteInsumo, m.id_lote) if m.id_lote else None
             unidad = ins.unidad_medida if ins else ""
             costo = float(m.costo_perdida)
             total_perdida += costo
@@ -190,14 +194,15 @@ def _construir_datos_reporte(tipo: str, fecha_inicio: date, fecha_fin: date, db:
                 unidad,
                 m.motivo or "",
                 dinero(costo),
+                lote.codigo_lote if lote else "-",
             ])
         return {
             "titulo": "Reporte de Mermas",
-            "columnas": ["Fecha", "Insumo", "Cantidad", "Unidad", "Motivo", "Costo de pérdida"],
-            "alineacion": ["L", "L", "R", "L", "L", "R"],
+            "columnas": ["Fecha", "Insumo", "Cantidad", "Unidad", "Motivo", "Costo de pérdida", "Lote"],
+            "alineacion": ["L", "L", "R", "L", "L", "R", "L"],
             "filas": filas,
             "total": [f"TOTAL ({len(filas)} {'registro' if len(filas) == 1 else 'registros'})", "",
-                      cantidades_por_unidad(por_unidad), "", "", dinero(total_perdida)],
+                      cantidades_por_unidad(por_unidad), "", "", dinero(total_perdida), ""],
             "resumen": {"registros": len(filas), "cantidad_por_unidad": {u: round(v, 2) for u, v in por_unidad.items()},
                         "costo_total": round(total_perdida, 2)},
         }

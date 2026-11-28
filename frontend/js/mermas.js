@@ -7,6 +7,17 @@ function esAdministrador() {
   return u && u.rol === "Administrador";
 }
 
+// "Leche entera · Lote LA-011126 · cad. 12/12/2026"
+function fechaCorta(iso) {
+  if (!iso) return "sin caducidad";
+  const [y, m, d] = iso.split("-");
+  return `cad. ${d}/${m}/${y}`;
+}
+
+function textoLote(l) {
+  return `${escaparHtml(l.insumo)} · Lote ${escaparHtml(l.codigo_lote)} · ${fechaCorta(l.caducidad)}`;
+}
+
 function obtenerLoteSeleccionado() {
   const id = parseInt(document.getElementById("select-lote").value, 10);
   return lotesDisponibles.find(l => l.id_lote === id) || null;
@@ -106,7 +117,7 @@ async function cargarDatosIniciales() {
   const select = document.getElementById("select-lote");
   select.innerHTML = `<option value="">-- Selecciona un insumo y lote --</option>` +
     lotesDisponibles.map(l =>
-      `<option value="${l.id_lote}">${escaparHtml(l.insumo)} · ${escaparHtml(l.codigo_lote)} (${l.cantidad_disponible} ${escaparHtml(l.unidad)}) [${l.estado}]</option>`
+      `<option value="${l.id_lote}">${textoLote(l)} (${l.cantidad_disponible} ${escaparHtml(l.unidad)}) [${l.estado}]</option>`
     ).join("");
 
   // Preseleccionar si viene ?lote=ID desde caducidades.html
@@ -129,7 +140,7 @@ async function cargarDatosIniciales() {
     <tr>
       <td>${escaparHtml(m.fecha)}</td>
       <td><strong>${escaparHtml(m.insumo)}</strong></td>
-      <td>Lote #${m.id_lote || "—"}</td>
+      <td>${m.codigo_lote ? escaparHtml(m.codigo_lote) : "—"}</td>
       <td>${m.cantidad} ${escaparHtml(m.unidad)}</td>
       <td>${escaparHtml(m.motivo)}</td>
       <td>${escaparHtml(m.responsable)}</td>
@@ -164,7 +175,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     // RF 14: Cuadro de confirmación explícita antes de dar de baja
     mostrarConfirmacion({
       titulo: "Confirmar baja por merma",
-      mensaje: `¿Deseas descontar ${cantidad} ${lote.unidad} de "${lote.insumo}" (Lote #${lote.id_lote}) por motivo de ${motivo}?`,
+      mensaje: `¿Deseas descontar ${cantidad} ${lote.unidad} de "${lote.insumo}" (lote ${lote.codigo_lote}) por motivo de ${motivo}?`,
       textoConfirmar: "Sí, registrar merma",
       onConfirmar: async () => {
         try {
