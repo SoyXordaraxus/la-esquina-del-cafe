@@ -5,3 +5,6 @@ __pycache__/
 .vscode/
 *.db
 backend/backups/
+# Documentos de trabajo locales (nunca se suben)
+PLAN_correcciones.txt
+PROMPT_MAESTRO_correcciones.md

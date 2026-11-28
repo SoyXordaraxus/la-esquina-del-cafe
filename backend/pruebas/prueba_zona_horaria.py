@@ -45,7 +45,7 @@ ok(str(tiempo.hoy_local()) == DIA_NEGOCIO, "hoy_local() es el día de México, n
 ok(tiempo.rango_utc(date(2026, 11, 21)) == (datetime(2026, 11, 21, 6, 0), datetime(2026, 11, 22, 6, 0)),
    "rango del 21/11 en UTC = [21 06:00, 22 06:00)")
 
-seed.poblar_base()
+seed.poblar_base(con_ventas=False)   # la única venta es la de esta prueba
 c = TestClient(app)
 admin = c.post("/api/auth/login", json={"usuario": "admin@esquinadelcafe.mx", "contrasena": "admin123"}).json()
 cajero = c.post("/api/auth/login", json={"usuario": "Osvaldo Vazquez", "contrasena": "cajero123"}).json()
@@ -88,8 +88,7 @@ print("== Bitácora")
 bit = c.get(f"/api/admin/bitacora?fecha_inicio={DIA_NEGOCIO}&fecha_fin={DIA_NEGOCIO}", headers=A).json()["registros"]
 reg = next((b for b in bit if b["accion"] == "VENTA_REGISTRADA" and f"#{id_venta}" in b["detalle"]), None)
 ok(reg is not None and reg["hora"] == "23:30:00", f"bitácora del {DIA_NEGOCIO} con hora local: {reg and reg['hora']}")
-ok(db.query(Bitacora).filter(Bitacora.accion == "VENTA_REGISTRADA",
-                             Bitacora.detalle.like(f"Venta #{id_venta} %")).one().fecha_hora.replace(microsecond=0)
+ok(db.query(Bitacora).filter(Bitacora.accion == "VENTA_REGISTRADA").one().fecha_hora.replace(microsecond=0)
    == datetime(2026, 11, 22, 5, 30), "bitácora guardada en UTC")
 
 print("== Caducidades con fecha de México")

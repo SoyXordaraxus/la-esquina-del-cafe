@@ -74,22 +74,17 @@ def leer_csv(datos: bytes):
 
 # ---------------------------------------------------------------- datos
 # Reloj fijo ANTES del seed: 03:30 UTC del 23/11 = 21:30 del 22/11 en Ciudad de México.
-# Así los lotes, mermas y ventas del seed quedan fechados en el mismo "hoy" que la prueba.
+# Así los lotes y mermas del seed quedan fechados en el mismo "hoy" que la prueba. Sin las
+# ventas del seed: el reporte de consumo contiene solo lo que vende esta prueba.
 reloj_original = tiempo._reloj
 tiempo._reloj = lambda: datetime(2026, 11, 23, 3, 30, tzinfo=timezone.utc)
 HOY = tiempo.hoy_local()
 
-seed.poblar_base()
+seed.poblar_base(con_ventas=False)
 c = TestClient(app)
 admin = c.post("/api/auth/login", json={"usuario": "admin@esquinadelcafe.mx", "contrasena": "admin123"}).json()
 A = {"Authorization": f"Bearer {admin['token']}"}
 K = {"Authorization": f"Bearer {c.post('/api/auth/login', json={'usuario': 'Osvaldo Vazquez', 'contrasena': 'cajero123'}).json()['token']}"}
-
-# Escenario controlado: las ventas del seed (Panqué) se cancelan para que el reporte de
-# consumo contenga solo lo que vende esta prueba (y suman a las cancelaciones del periodo).
-for v in c.get("/api/ventas/historial", headers=A).json():
-    r = c.post(f"/api/ventas/{v['id_venta']}/cancelar", headers=A, json={"motivo": "Error de captura"})
-    ok(r.status_code == 200, f"preparación: venta del seed #{v['id_venta']} cancelada -> {r.status_code}")
 
 # Una venta que se queda (2 capuchinos) y otra que se cancela (1 latte), para que haya
 # consumo real y cancelaciones distintas de cero

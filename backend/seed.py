@@ -6,7 +6,9 @@ from models import Usuario, Proveedor, Insumo, LoteInsumo, Producto, Receta, Mer
 from services.venta_service import registrar_venta
 from migraciones import aplicar_migraciones
 
-def poblar_base():
+def poblar_base(con_ventas: bool = True):
+    """Crea las tablas y carga los datos iniciales. con_ventas=False omite las ventas del
+    turno (para pruebas que necesitan una base sin ventas ni movimientos de venta)."""
     Base.metadata.create_all(engine)   # crea las tablas si no existen
     aplicar_migraciones(engine)        # índices, triggers y ajustes que create_all no hace
     db = SessionLocal()
@@ -157,10 +159,11 @@ def poblar_base():
 
         # 6. Ventas del turno: ventas reales con detalle y consumo PEPS (mismo servicio
         # que usa Caja). Solo usan el Panqué para no alterar café, leche ni pan.
-        id_panque = panque.id_producto
-        registrar_venta(db, cajero.id_usuario, "Efectivo", 100.00, [{"id_producto": id_panque, "cantidad": 2}])
-        registrar_venta(db, cajero.id_usuario, "Tarjeta externa", None, [{"id_producto": id_panque, "cantidad": 1}])
-        registrar_venta(db, cajero.id_usuario, "Efectivo", 35.00, [{"id_producto": id_panque, "cantidad": 1}])
+        if con_ventas:
+            id_panque = panque.id_producto
+            registrar_venta(db, cajero.id_usuario, "Efectivo", 100.00, [{"id_producto": id_panque, "cantidad": 2}])
+            registrar_venta(db, cajero.id_usuario, "Tarjeta externa", None, [{"id_producto": id_panque, "cantidad": 1}])
+            registrar_venta(db, cajero.id_usuario, "Efectivo", 35.00, [{"id_producto": id_panque, "cantidad": 1}])
 
         # 7. Mermas del mes
         mermas = [
