@@ -1,6 +1,7 @@
 from sqlalchemy import Column, Integer, String, Boolean, DECIMAL, TIMESTAMP, Date, ForeignKey
 from sqlalchemy.sql import func
 from database import Base
+from services.estados import LOTE_VIGENTE
 from services.tiempo import ahora_utc
 
 class Usuario(Base):
@@ -45,7 +46,7 @@ class LoteInsumo(Base):
     fecha_entrada = Column(TIMESTAMP, server_default=func.now(), default=ahora_utc)
     caducidad = Column(Date, nullable=True)
     numero_factura = Column(String(50), nullable=True)
-    estado = Column(String(20), nullable=False, default="Disponible")
+    estado = Column(String(20), nullable=False, default=LOTE_VIGENTE)
 
 class Producto(Base):
     __tablename__ = "producto"

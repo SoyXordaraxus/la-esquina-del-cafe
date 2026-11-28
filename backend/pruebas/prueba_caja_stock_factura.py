@@ -59,9 +59,9 @@ with SessionLocal() as db:
     hoy = hoy_local()
     db.add_all([
         LoteInsumo(id_insumo=ID_LECHE, cantidad_recibida=2000, cantidad_disponible=2000, costo_unitario=20,
-                   caducidad=hoy + timedelta(days=5), numero_factura="FAC-7001", estado="Disponible"),
+                   caducidad=hoy + timedelta(days=5), numero_factura="FAC-7001", estado="Vigente"),
         LoteInsumo(id_insumo=ID_LECHE, cantidad_recibida=5000, cantidad_disponible=5000, costo_unitario=20,
-                   caducidad=hoy - timedelta(days=1), numero_factura="FAC-7002", estado="Disponible"),   # vencido por fecha
+                   caducidad=hoy - timedelta(days=1), numero_factura="FAC-7002", estado="Vigente"),   # vencido por fecha
         LoteInsumo(id_insumo=ID_LECHE, cantidad_recibida=5000, cantidad_disponible=5000, costo_unitario=20,
                    caducidad=hoy + timedelta(days=5), numero_factura="FAC-7003", estado="Caducado"),     # marcado Caducado
     ])
@@ -137,7 +137,7 @@ with SessionLocal() as db:
     ok(all(re.fullmatch(r"FAC-\d{3,8}", f or "") for f in facturas), "todos los lotes del seed (y de esta prueba) usan FAC-####")
     # Un lote viejo con otro formato no estorba: se puede seguir vendiendo/listando
     db.add(LoteInsumo(id_insumo=ID_PAN, cantidad_recibida=5, cantidad_disponible=5, costo_unitario=60,
-                      caducidad=hoy_local() + timedelta(days=5), numero_factura="LA-001", estado="Disponible"))
+                      caducidad=hoy_local() + timedelta(days=5), numero_factura="LA-001", estado="Vigente"))
     db.commit()
 ok(c.get("/api/almacen/lotes", headers=A).status_code == 200 and any(l["numero_factura"] == "LA-001" for l in c.get("/api/almacen/lotes", headers=A).json()["lotes"]),
    "un lote antiguo con «LA-001» se sigue listando (solo se validan los nuevos)")

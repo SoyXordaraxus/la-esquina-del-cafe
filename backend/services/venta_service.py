@@ -19,6 +19,7 @@ from models import (
     Venta,
 )
 from services.bitacora import registrar_bitacora
+from services.estados import LOTE_AGOTADO, LOTE_CADUCADO, LOTE_VIGENTE
 from services.tiempo import ahora_utc, hoy_local, iso_local, rango_utc
 
 FORMA_EFECTIVO = "Efectivo"
@@ -30,10 +31,7 @@ TIPO_ENTRADA_CANCELACION = "ENTRADA_CANCELACION"
 TIPO_CANCELACION_A_MERMA = "CANCELACION_A_MERMA"
 ROL_ADMIN = "Administrador"
 
-# RF 5 / RF 6: estado del lote
-LOTE_AGOTADO = "Agotado"
-LOTE_DISPONIBLE = "Disponible"
-LOTE_CADUCADO = "Caducado"
+# RF 5 / RF 6: estado del lote (services/estados.py)
 MOTIVO_MERMA_CADUCIDAD = "Caducidad"   # del catálogo MOTIVOS_MERMA de almacen.py
 
 # RF 18: la cancelación no usa texto libre, solo motivos de catálogo.
@@ -97,11 +95,11 @@ def _normalizar_forma_pago(texto) -> str:
 
 
 def _actualizar_estado_lote(lote) -> None:
-    """RF 5: Agotado al llegar a 0; vuelve a Disponible si recupera existencias."""
+    """RF 5: Agotado al llegar a 0; vuelve a Vigente si recupera existencias."""
     if _dec(lote.cantidad_disponible) <= 0:
         lote.estado = LOTE_AGOTADO
     elif (lote.estado or "") == LOTE_AGOTADO:
-        lote.estado = LOTE_DISPONIBLE
+        lote.estado = LOTE_VIGENTE
 
 
 def _lote_vigente(hoy: date):
@@ -148,7 +146,7 @@ def _max_porciones(ingredientes, stock: dict) -> int:
 def listar_productos_disponibles(db: Session) -> dict:
     """
     Catálogo de Caja (RF 7.1). Por producto: receta y max_porciones con el stock
-    vigente (lotes Disponibles y no caducados según la fecha del negocio).
+    vigente (lotes Vigentes y no caducados según la fecha del negocio).
     'stock_insumos' permite a caja.js calcular el consumo combinado de la comanda,
     porque varios productos comparten insumos. Es solo ayuda en pantalla: el cobro
     vuelve a validar todo dentro de la transacción.
@@ -498,7 +496,7 @@ def cancelar_venta(db: Session, id_venta: int, id_usuario: int, motivo: str) -> 
             if not caducado:
                 # Regresa exactamente lo que salió de este lote y lo reactiva
                 lote.cantidad_disponible = _dec(lote.cantidad_disponible) + cantidad
-                lote.estado = LOTE_DISPONIBLE
+                lote.estado = LOTE_VIGENTE
                 db.add(MovimientoInventario(
                     id_insumo=id_insumo,
                     id_lote=id_lote,

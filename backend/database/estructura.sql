@@ -42,7 +42,7 @@ CREATE TABLE lote_insumo (
     fecha_entrada TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     caducidad DATE NULL,
     numero_factura VARCHAR(50) NULL,
-    estado VARCHAR(20) NOT NULL DEFAULT 'Disponible', -- 'Disponible' | 'Agotado' | 'Caducado' (RF 5, RF 6)
+    estado VARCHAR(20) NOT NULL DEFAULT 'Vigente', -- 'Vigente' | 'Agotado' | 'Caducado' (RF 5, RF 6)
     CONSTRAINT fk_lote_insumo FOREIGN KEY (id_insumo) REFERENCES insumo(id_insumo),
     CONSTRAINT fk_lote_proveedor FOREIGN KEY (id_proveedor) REFERENCES proveedor(id_proveedor)
 ) ENGINE=InnoDB;

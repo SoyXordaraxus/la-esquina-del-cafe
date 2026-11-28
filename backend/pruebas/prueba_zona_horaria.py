@@ -94,9 +94,9 @@ ok(db.query(Bitacora).filter(Bitacora.accion == "VENTA_REGISTRADA").one().fecha_
 print("== Caducidades con fecha de México")
 ins = db.query(Insumo).filter_by(nombre="Pan para panini").one()
 db.add(LoteInsumo(id_insumo=ins.id_insumo, cantidad_recibida=5, cantidad_disponible=5, costo_unitario=60,
-                  caducidad=date(2026, 11, 22), numero_factura="TZ-MANANA", estado="Disponible"))
+                  caducidad=date(2026, 11, 22), numero_factura="TZ-MANANA", estado="Vigente"))
 db.add(LoteInsumo(id_insumo=ins.id_insumo, cantidad_recibida=5, cantidad_disponible=5, costo_unitario=60,
-                  caducidad=date(2026, 11, 21), numero_factura="TZ-HOY", estado="Disponible"))
+                  caducidad=date(2026, 11, 21), numero_factura="TZ-HOY", estado="Vigente"))
 db.commit()
 lotes = {l["codigo_lote"]: l for l in c.get("/api/almacen/lotes", headers=A).json()["lotes"]}
 ok(lotes["TZ-MANANA"]["texto_vencimiento"] == "Vence mañana", f"caduca 22/11 -> {lotes['TZ-MANANA']['texto_vencimiento']} (en UTC diría 'Vence hoy')")

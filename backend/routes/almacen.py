@@ -9,6 +9,7 @@ from sqlalchemy import func
 from database import get_db
 from models import Usuario, Insumo, Proveedor, LoteInsumo, MovimientoInventario, Merma, Bitacora
 from services.contrasenas import verificar
+from services.estados import LOTE_AGOTADO, LOTE_CADUCADO, LOTE_VIGENTE
 from services.sesion import usuario_actual
 from services.tiempo import formato_local, hoy_local
 
@@ -89,13 +90,13 @@ def sincronizar_caducidades(db: Session, hoy: date) -> None:
             LoteInsumo.cantidad_disponible > 0,
             LoteInsumo.caducidad != None,
             LoteInsumo.caducidad < hoy,
-            LoteInsumo.estado != "Caducado",
+            LoteInsumo.estado != LOTE_CADUCADO,
         )
         .all()
     )
     if vencidos:
         for l in vencidos:
-            l.estado = "Caducado"
+            l.estado = LOTE_CADUCADO
         db.commit()
 
 
@@ -140,31 +141,31 @@ def listar_lotes(db: Session = Depends(get_db)):
 
         disp = float(l.cantidad_disponible)
         if disp <= 0:
-            estado_lote = "Agotado"
+            estado_lote = LOTE_AGOTADO
             semaforo = "gris"
             dias_restantes = None
             texto_venc = "Sin existencias"
         elif l.caducidad is None:
-            estado_lote = "Vigente"
+            estado_lote = LOTE_VIGENTE
             semaforo = "verde"
             dias_restantes = None
             texto_venc = "No perecedero"
         else:
             dias_restantes = (l.caducidad - hoy).days
             if dias_restantes < 0:
-                estado_lote = "Caducado"
+                estado_lote = LOTE_CADUCADO
                 semaforo = "rojo"
                 texto_venc = "Venció ayer" if dias_restantes == -1 else f"Venció hace {abs(dias_restantes)} días"
             elif dias_restantes <= 3:
-                estado_lote = "Vigente"
+                estado_lote = LOTE_VIGENTE
                 semaforo = "rojo"
                 texto_venc = "Vence hoy" if dias_restantes == 0 else ("Vence mañana" if dias_restantes == 1 else f"Vence en {dias_restantes} días")
             elif dias_restantes <= 5:
-                estado_lote = "Vigente"
+                estado_lote = LOTE_VIGENTE
                 semaforo = "amarillo"
                 texto_venc = f"Vence en {dias_restantes} días"
             else:
-                estado_lote = "Vigente"
+                estado_lote = LOTE_VIGENTE
                 semaforo = "verde"
                 texto_venc = f"Vence en {dias_restantes} días"
 
@@ -200,13 +201,13 @@ def resumen_caducidades(db: Session = Depends(get_db)):
     lotes = listar_lotes(db)["lotes"]
     alertas = [
         l for l in lotes
-        if l["estado"] == "Caducado"
-        or (l["estado"] == "Vigente" and l["dias_restantes"] is not None and l["dias_restantes"] <= 5)
+        if l["estado"] == LOTE_CADUCADO
+        or (l["estado"] == LOTE_VIGENTE and l["dias_restantes"] is not None and l["dias_restantes"] <= 5)
     ]
     return {
         "alertas": len(alertas),
-        "caducados": sum(1 for l in alertas if l["estado"] == "Caducado"),
-        "por_vencer": sum(1 for l in alertas if l["estado"] == "Vigente"),
+        "caducados": sum(1 for l in alertas if l["estado"] == LOTE_CADUCADO),
+        "por_vencer": sum(1 for l in alertas if l["estado"] == LOTE_VIGENTE),
         "fecha_negocio": str(hoy_local()),
     }
 
@@ -252,7 +253,7 @@ def registrar_entrada_lote(datos: EntradaLoteSchema, db: Session = Depends(get_d
         costo_unitario=datos.costo_unitario,
         caducidad=datos.caducidad,
         numero_factura=datos.numero_factura,
-        estado="Disponible",
+        estado=LOTE_VIGENTE,
     )
     db.add(nuevo_lote)
     db.flush()
@@ -354,7 +355,7 @@ def registrar_merma(datos: RegistroMermaSchema, db: Session = Depends(get_db), a
 
     lote.cantidad_disponible = float(lote.cantidad_disponible) - datos.cantidad
     if lote.cantidad_disponible <= 0:
-        lote.estado = "Agotado"
+        lote.estado = LOTE_AGOTADO
 
     nueva_merma = Merma(
         id_lote=lote.id_lote,
