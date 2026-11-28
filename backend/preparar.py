@@ -3,8 +3,9 @@ Ayudante de arranque para iniciar.bat (Windows). También funciona en Linux/macO
 
 Uso (desde backend/, con DATABASE_URL ya definida):
     python preparar.py deps [mysql]   Revisa que las dependencias estén instaladas.
-    python preparar.py bd [reset]     Revisa la conexión, crea la base si no existe
-                                      y la puebla con seed.py si está vacía.
+    python preparar.py bd [reset]     Revisa la conexión, crea la base si no existe,
+                                      la puebla con seed.py si está vacía y aplica
+                                      las migraciones (migraciones.py).
                                       Con "reset" la borra y la vuelve a poblar.
     python preparar.py puerto 8000 [host]  Revisa que el puerto esté libre.
     python preparar.py navegador URL  Espera a que el servidor responda y abre el navegador.
@@ -94,6 +95,19 @@ def _poblar() -> None:
     seed.poblar_base()
 
 
+def _migrar() -> None:
+    """Aplica migraciones.py a la base (idempotente; también lo hace main.py al arrancar)."""
+    sys.path.insert(0, str(CARPETA_BACKEND))
+    from database import engine
+    from migraciones import aplicar_migraciones
+
+    ctx = aplicar_migraciones(engine)
+    for cambio in ctx.aplicados:
+        print(f">> Migración: {cambio}")
+    for aviso in ctx.avisos:
+        print(f"[AVISO] {aviso}")
+
+
 def preparar_sqlite(url, reset: bool) -> int:
     ruta = Path(url.database or "")
     if not ruta.is_absolute():
@@ -103,9 +117,10 @@ def preparar_sqlite(url, reset: bool) -> int:
         ruta.unlink()
     if ruta.exists() and _base_poblada():
         print(f">> Usando base SQLite existente: {ruta}")
-        return 0
-    print(">> Base SQLite vacía: creando tablas y datos iniciales (seed.py)...")
-    _poblar()
+    else:
+        print(">> Base SQLite vacía: creando tablas y datos iniciales (seed.py)...")
+        _poblar()
+    _migrar()
     return 0
 
 
@@ -159,9 +174,10 @@ def preparar_mysql(url, reset: bool) -> int:
 
     if _base_poblada():
         print(f">> Usando base MySQL existente: {nombre_bd}")
-        return 0
-    print(f">> Base MySQL vacía: creando tablas y datos iniciales en {nombre_bd} (seed.py)...")
-    _poblar()
+    else:
+        print(f">> Base MySQL vacía: creando tablas y datos iniciales en {nombre_bd} (seed.py)...")
+        _poblar()
+    _migrar()
     return 0
 
 

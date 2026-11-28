@@ -5,7 +5,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
-from database import SessionLocal
+from database import SessionLocal, engine
+from migraciones import aplicar_migraciones
 from routes import auth_tableros, ventas, almacen, catalogos, reportes_admin
 from services import respaldos
 
@@ -40,6 +41,16 @@ app.include_router(ventas.router)
 app.include_router(almacen.router)
 app.include_router(catalogos.router)
 app.include_router(reportes_admin.router)
+
+
+# Migraciones ligeras (migraciones.py): agrega a una base ya existente las columnas,
+# índices y triggers que create_all no agrega. Va antes del respaldo diario.
+@app.on_event("startup")
+def migrar_base():
+    try:
+        aplicar_migraciones(engine)
+    except Exception:
+        logger.exception("No se pudieron aplicar las migraciones de la base de datos")
 
 
 # RF 21: respaldo diario programado (hilo daemon). La primera revisión es inmediata:

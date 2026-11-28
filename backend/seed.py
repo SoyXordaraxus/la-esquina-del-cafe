@@ -4,9 +4,11 @@ from services.contrasenas import hashear
 from services.tiempo import ahora_utc, hoy_local
 from models import Usuario, Proveedor, Insumo, LoteInsumo, Producto, Receta, Merma, Bitacora
 from services.venta_service import registrar_venta
+from migraciones import aplicar_migraciones
 
 def poblar_base():
     Base.metadata.create_all(engine)   # crea las tablas si no existen
+    aplicar_migraciones(engine)        # índices, triggers y ajustes que create_all no hace
     db = SessionLocal()
     try:
         # Evitar duplicar registros si ya se ejecutó antes

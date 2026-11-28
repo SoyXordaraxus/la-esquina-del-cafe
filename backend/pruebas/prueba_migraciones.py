@@ -1,0 +1,109 @@
+"""
+Prueba de las migraciones ligeras (Fase 0, punto 0.5) sobre una base YA EXISTENTE.
+
+Crea una base SQLite con el esquema original (pruebas/datos/esquema_v1_sqlite.sql, el
+estructura.sql anterior a las correcciones), le carga datos "viejos" y comprueba que:
+  - aplicar_migraciones() deja la base al día y la segunda vez no cambia nada,
+  - preparar.py bd (iniciar.bat) aplica las migraciones sobre una base existente,
+  - el sistema funciona con la base migrada (login, lotes, cobro).
+
+Cada fase agrega aquí la comprobación de su cambio de esquema.
+
+Uso (desde backend/):  python3 pruebas/prueba_migraciones.py
+Siempre usa SQLite temporal (la versión MySQL de cada paso está en migraciones.py).
+"""
+import os
+import sqlite3
+import subprocess
+import sys
+import tempfile
+from datetime import timedelta
+from pathlib import Path
+
+RAIZ = Path(__file__).resolve().parent.parent.parent
+BACKEND = RAIZ / "backend"
+sys.path.insert(0, str(BACKEND))
+RUTA_BD = Path(tempfile.mkdtemp()) / "base_existente.db"
+os.environ["DATABASE_URL"] = f"sqlite:///{RUTA_BD}"
+
+fallas = []
+
+
+def ok(cond, msg):
+    print(("  OK    " if cond else "  FALLA ") + msg)
+    if not cond:
+        fallas.append(msg)
+
+
+# ---------------------------------------------------------------- base "vieja"
+from services.contrasenas import hashear  # noqa: E402
+from services.tiempo import hoy_local  # noqa: E402
+
+hoy = hoy_local()
+con = sqlite3.connect(RUTA_BD)
+con.executescript((BACKEND / "pruebas" / "datos" / "esquema_v1_sqlite.sql").read_text(encoding="utf-8"))
+con.execute("INSERT INTO usuario (nombre_usuario, correo, contrasena, rol, estado) VALUES (?, ?, ?, 'Administrador', 'Activo')",
+            ("Admin Viejo", "admin@viejo.mx", hashear("admin123")))
+con.execute("INSERT INTO usuario (nombre_usuario, correo, contrasena, rol, estado) VALUES (?, ?, ?, 'Cajero', 'Activo')",
+            ("Cajero Viejo", "cajero@viejo.mx", hashear("cajero123")))
+con.execute("INSERT INTO insumo (nombre, categoria, unidad_medida, unidad_compra, factor_conversion, es_perecedero, minimo_reposicion) "
+            "VALUES ('Café molido', 'Café', 'g', 'kg', 1000, 0, 100)")
+con.execute("INSERT INTO lote_insumo (id_insumo, cantidad_recibida, cantidad_disponible, costo_unitario, caducidad, numero_factura, estado) "
+            "VALUES (1, 1000, 1000, 350, ?, 'LE-001', 'Disponible')", (str(hoy + timedelta(days=30)),))
+con.execute("INSERT INTO lote_insumo (id_insumo, cantidad_recibida, cantidad_disponible, costo_unitario, caducidad, numero_factura, estado) "
+            "VALUES (1, 500, 0, 350, ?, NULL, 'Agotado')", (str(hoy + timedelta(days=10)),))
+con.execute("INSERT INTO producto (nombre, categoria, precio_venta, estado) VALUES ('Café americano', 'Bebidas calientes', 35, 'activo')")
+con.execute("INSERT INTO receta (id_producto, id_insumo, cantidad_necesaria) VALUES (1, 1, 18)")
+con.execute("INSERT INTO bitacora (id_usuario, accion, detalle) VALUES (1, 'SISTEMA_INICIALIZADO', 'Base anterior')")
+con.commit()
+con.close()
+
+# ---------------------------------------------------------------- migración
+from database import engine  # noqa: E402
+from migraciones import aplicar_migraciones  # noqa: E402
+
+print("== aplicar_migraciones() sobre la base existente")
+primera = aplicar_migraciones(engine)
+ok(bool(primera.aplicados), f"la primera vez aplica cambios: {primera.aplicados}")
+segunda = aplicar_migraciones(engine)
+ok(segunda.aplicados == [], f"la segunda vez no cambia nada (idempotente): {segunda.aplicados}")
+
+
+def consulta(sql, *args):
+    with sqlite3.connect(RUTA_BD) as c:
+        return c.execute(sql, args).fetchall()
+
+
+print("== 0.1 Estados de lote")
+ok(consulta("SELECT estado FROM lote_insumo ORDER BY id_lote") == [("Vigente",), ("Agotado",)],
+   f"'Disponible' -> 'Vigente'; 'Agotado' se conserva: {consulta('SELECT estado FROM lote_insumo ORDER BY id_lote')}")
+ok(consulta("SELECT count(*) FROM lote_insumo WHERE estado = 'Disponible'") == [(0,)], "ya no quedan lotes 'Disponible'")
+
+print("== preparar.py bd (iniciar.bat) sobre una base existente")
+salida = subprocess.run([sys.executable, "preparar.py", "bd"], cwd=BACKEND, capture_output=True, text=True,
+                        env={**os.environ, "DATABASE_URL": f"sqlite:///{RUTA_BD}"})
+ok(salida.returncode == 0 and "Usando base SQLite existente" in salida.stdout,
+   f"preparar.py bd termina bien: {salida.stdout.strip().splitlines()[-1:] or salida.stderr[-300:]}")
+ok("Migración:" not in salida.stdout, "preparar.py no repite migraciones ya aplicadas")
+
+print("== El sistema funciona con la base migrada")
+from fastapi.testclient import TestClient  # noqa: E402
+from main import app  # noqa: E402
+from services import respaldos  # noqa: E402
+
+respaldos.CARPETA_BACKUPS = Path(tempfile.mkdtemp())   # el arranque/cierre no toca backend/backups
+
+with TestClient(app) as c:    # con "with" corre el arranque (main.py aplica migraciones otra vez)
+    r = c.post("/api/auth/login", json={"usuario": "admin@viejo.mx", "contrasena": "admin123"})
+    ok(r.status_code == 200, f"login con un usuario de la base anterior -> {r.status_code}")
+    A = {"Authorization": f"Bearer {r.json().get('token')}"}
+    lotes = c.get("/api/almacen/lotes", headers=A).json()["lotes"]
+    ok([l["estado"] for l in lotes if l["cantidad_disponible"] > 0] == ["Vigente"], "Recepción/Caducidades listan el lote como Vigente")
+    r = c.post("/api/ventas/cobrar", headers=A, json={"forma_pago": "Efectivo", "monto_recibido": 35,
+                                                     "detalles": [{"id_producto": 1, "cantidad": 1}]})
+    ok(r.status_code == 201, f"se puede cobrar con los lotes migrados -> {r.status_code}")
+    ok(consulta("SELECT cantidad_disponible FROM lote_insumo WHERE id_lote = 1") == [(982,)], "PEPS descuenta 18 g del lote migrado")
+
+print()
+print("RESULTADO:", "TODO OK" if not fallas else f"{len(fallas)} FALLA(S)")
+sys.exit(1 if fallas else 0)
