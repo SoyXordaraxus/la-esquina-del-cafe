@@ -93,6 +93,11 @@ function cuantosMasCaben(prod) {
   return maximo;
 }
 
+// Avisos no bloqueantes (toast de menu.js): no hay que cerrarlos, así no suman toques (RF 16)
+function avisar(texto, tipo = "ok") {
+  if (typeof mostrarToast === "function") mostrarToast(texto, tipo);
+}
+
 function cantidadEnComanda(idProducto) {
   const item = comanda.find(i => i.id_producto === idProducto);
   return item ? item.cantidad : 0;
@@ -279,31 +284,28 @@ function configurarEventos() {
           renderizarComanda();
         }
       });
-    } else if (confirm("¿Desea cancelar la comanda actual?")) {
-      comanda = [];
-      renderizarComanda();
     }
   });
 
   // Botón Cobrar -> abre Modal M3_Cobro
-  document.getElementById("btn-abrir-cobro").addEventListener("click", () => {
-    if (comanda.length === 0) {
-      alert("Agrega al menos un producto a la comanda antes de cobrar.");
-      return;
+  document.getElementById("btn-abrir-cobro").addEventListener("click", abrirCobro);
+
+  // RF 16: botones que cobran en un solo toque
+  document.getElementById("btn-pago-exacto").addEventListener("click", () =>
+    procesarVenta({ formaPago: "Efectivo", monto: calcularTotal() }));
+  document.getElementById("btn-pago-tarjeta").addEventListener("click", () =>
+    procesarVenta({ formaPago: "Tarjeta externa" }));
+  document.querySelectorAll(".btn-billete").forEach(btn => {
+    btn.addEventListener("click", () =>
+      procesarVenta({ formaPago: "Efectivo", monto: parseFloat(btn.dataset.billete) }));
+  });
+
+  // Enter en el monto recibido confirma el cobro
+  document.getElementById("input-recibido").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      procesarVenta();
     }
-
-    const total = calcularTotal();
-    document.getElementById("modal-total-texto").textContent = `Total a cobrar: $${total.toFixed(2)}`;
-    document.getElementById("input-recibido").value = total.toFixed(2);
-    document.getElementById("texto-cambio").textContent = "Cambio: $0.00";
-    document.getElementById("error-cobro").style.display = "none";
-
-    // Efectivo marcado por defecto (cobro en <= 3 clics, RF 16)
-    document.querySelector('input[name="forma_pago"][value="Efectivo"]').checked = true;
-    document.getElementById("bloque-efectivo").style.display = "block";
-    document.getElementById("nota-tarjeta").style.display = "none";
-
-    abrirModal("modal-cobro");
   });
 
   // Cambio de forma de pago (Efectivo vs Tarjeta externa)
@@ -336,10 +338,54 @@ function configurarEventos() {
   document.getElementById("btn-confirmar-pago").addEventListener("click", procesarVenta);
 }
 
-// 6. Enviar venta al servidor FastAPI
-let cobroEnCurso = false;   // evita cobrar dos veces si se hace doble clic en "Confirmar pago"
+// 5b. Abrir el modal de cobro (M3)
+function abrirCobro() {
+  if (comanda.length === 0) {
+    avisar("Agrega al menos un producto a la comanda antes de cobrar.", "aviso");
+    return;
+  }
 
-async function procesarVenta() {
+  const total = calcularTotal();
+  document.getElementById("modal-total-texto").textContent = `Total a cobrar: $${total.toFixed(2)}`;
+  document.getElementById("input-recibido").value = total.toFixed(2);
+  document.getElementById("texto-cambio").textContent = "Cambio: $0.00";
+  document.getElementById("error-cobro").style.display = "none";
+
+  // Efectivo marcado por defecto en la captura manual
+  document.querySelector('input[name="forma_pago"][value="Efectivo"]').checked = true;
+  document.getElementById("bloque-efectivo").style.display = "block";
+  document.getElementById("nota-tarjeta").style.display = "none";
+
+  // Billetes rápidos: solo los que alcanzan para el total
+  document.querySelectorAll(".btn-billete").forEach(btn => {
+    const alcanza = parseFloat(btn.dataset.billete) >= total;
+    btn.disabled = !alcanza;
+    btn.title = alcanza ? `Cobrar en efectivo con $${btn.dataset.billete} (cambio $${(parseFloat(btn.dataset.billete) - total).toFixed(2)})` : "No alcanza para el total";
+  });
+
+  abrirModal("modal-cobro");
+}
+
+// 6. Enviar venta al servidor FastAPI
+let cobroEnCurso = false;   // evita cobrar dos veces (doble toque en cualquier botón de cobro)
+
+function botonesCobro() {
+  return ["btn-confirmar-pago", "btn-pago-exacto", "btn-pago-tarjeta"]
+    .map(id => document.getElementById(id))
+    .concat([...document.querySelectorAll(".btn-billete")]);
+}
+
+function bloquearCobro(bloquear) {
+  const total = calcularTotal();
+  botonesCobro().forEach(btn => {
+    if (!btn) return;
+    const billete = btn.dataset && btn.dataset.billete ? parseFloat(btn.dataset.billete) : null;
+    btn.disabled = bloquear || (billete !== null && billete < total);
+  });
+}
+
+// opciones = { formaPago, monto } desde los botones rápidos; sin opciones usa la captura manual
+async function procesarVenta(opciones = {}) {
   if (cobroEnCurso) return;
   if (!menuCargado) {
     const errorSinMenu = document.getElementById("error-cobro");
@@ -349,12 +395,14 @@ async function procesarVenta() {
   }
 
   const total = calcularTotal();
-  const formaPago = document.querySelector('input[name="forma_pago"]:checked').value;
+  const formaPago = opciones.formaPago || document.querySelector('input[name="forma_pago"]:checked').value;
   const errorEl = document.getElementById("error-cobro");
   let montoRecibido = total;
 
   if (formaPago === "Efectivo") {
-    montoRecibido = parseFloat(document.getElementById("input-recibido").value) || 0;
+    montoRecibido = opciones.monto !== undefined
+      ? opciones.monto
+      : (parseFloat(document.getElementById("input-recibido").value) || 0);
     if (montoRecibido < total) {
       errorEl.textContent = "El monto recibido es menor al total a cobrar.";
       errorEl.style.display = "block";
@@ -372,9 +420,8 @@ async function procesarVenta() {
     }))
   };
 
-  const btnConfirmar = document.getElementById("btn-confirmar-pago");
   cobroEnCurso = true;
-  btnConfirmar.disabled = true;
+  bloquearCobro(true);
 
   // --- Paso 1: llamar al servidor. Sin conexión no se registra nada ni se simula ---
   let resp;
@@ -386,7 +433,7 @@ async function procesarVenta() {
     });
   } catch (err) {
     cobroEnCurso = false;
-    btnConfirmar.disabled = false;
+    bloquearCobro(false);
     // La comanda se conserva: el cajero puede reintentar cuando el sistema responda
     errorEl.textContent = "No se pudo conectar con el sistema; la venta no se registró. La comanda se conserva.";
     errorEl.style.display = "block";
@@ -401,7 +448,7 @@ async function procesarVenta() {
     data = {};
   }
   cobroEnCurso = false;
-  btnConfirmar.disabled = false;
+  bloquearCobro(false);
 
   // --- Paso 3: el servidor rechazó la venta (falta de insumos, datos inválidos, error) ---
   if (!resp.ok) {
@@ -414,10 +461,12 @@ async function procesarVenta() {
     return;
   }
 
-  // --- Paso 4: venta exitosa ---
+  // --- Paso 4: venta exitosa (aviso que desaparece solo: no requiere otro toque) ---
   cerrarModal("modal-cobro");
-  const cambio = formaPago === "Efectivo" ? (montoRecibido - total) : 0;
-  alert(`Venta #${data.id_venta || "OK"} registrada correctamente.\nCambio: $${cambio.toFixed(2)}`);
+  const cambio = typeof data.cambio === "number" ? data.cambio : (formaPago === "Efectivo" ? (montoRecibido - total) : 0);
+  avisar(formaPago === "Efectivo"
+    ? `Venta #${data.id_venta} registrada · Cambio: $${cambio.toFixed(2)}`
+    : `Venta #${data.id_venta} registrada · Pago con tarjeta`, "ok");
   comanda = [];
   renderizarComanda();
   cargarProductos();

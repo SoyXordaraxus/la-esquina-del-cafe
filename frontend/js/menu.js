@@ -82,6 +82,25 @@ function actualizarReloj() {
   el.innerHTML = `${dia.charAt(0).toUpperCase() + dia.slice(1)}<br><strong>${hora} h · ${escaparHtml(lugar)}</strong>`;
 }
 
+/* ---------- Avisos no bloqueantes (toast): desaparecen solos, sin clic ---------- */
+function mostrarToast(texto, tipo = "ok", duracionMs = 4000) {
+  let cont = document.getElementById("contenedor-toast");
+  if (!cont) {
+    cont = document.createElement("div");
+    cont.id = "contenedor-toast";
+    cont.className = "contenedor-toast";
+    cont.setAttribute("role", "status");
+    cont.setAttribute("aria-live", "polite");
+    document.body.appendChild(cont);
+  }
+  const t = document.createElement("div");
+  t.className = `toast toast-${tipo}`;
+  t.textContent = texto;
+  cont.appendChild(t);
+  setTimeout(() => t.remove(), duracionMs);
+  return t;
+}
+
 /* ---------- Modales: funciones globales ---------- */
 function abrirModal(id) {
   const m = document.getElementById(id);

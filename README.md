@@ -49,7 +49,7 @@ se usa desde el navegador.
 |---|---|---|
 | Inicio de sesión (`login.html`) | Login con usuario o correo y contraseña; sesión con token firmado y menú según el rol. Recuperación de contraseña con código maestro. | RF 1, 1.1, 1.2 |
 | Panel principal (`inicio.html`) | Ventas y tickets del día, alertas de caducidad y de existencias con botones que llevan a la acción (reabastecer, registrar merma, ver lote). | RF 6.1, 10 |
-| Caja (`caja.html`) | Comanda y cobro en pocos clics (efectivo marcado por omisión). Muestra qué productos se pueden vender según el stock compartido entre recetas; el backend vuelve a validar el stock y descuenta los insumos por PEPS en una sola transacción. | RF 7, 7.1, 15, 16, 19 |
+| Caja (`caja.html`) | Comanda y **cobro rápido en 3 toques** (ver abajo). Muestra qué productos se pueden vender según el stock compartido entre recetas; el backend vuelve a validar el stock y descuenta los insumos por PEPS en una sola transacción. Avisos sin ventanas que haya que cerrar. | RF 7, 7.1, 15, 16, 19 |
 | Recepción (`recepcion.html`) | Entrada de lotes con proveedor, costo, caducidad (no puede ser pasada) y factura con formato `FAC-` + 3 a 8 dígitos. Convierte la unidad de compra a la unidad base (1 kg = 1000 g). | RF 2, 4, 4.1, 18 |
 | Mermas (`mermas.html`) | Baja de insumos por motivo de catálogo. Si la pérdida supera $100.00 MXN y la registra un Cajero, se pide la contraseña del Administrador; el Cajero no ve el monto exacto. | RF 11, 11.1, 11.2, 14 |
 | Inventario / Semáforo (`semaforo.html`) | Existencias por insumo contra su mínimo de reposición: verde (más de 120 %), amarillo (101–120 %), rojo (100 % o menos). Excluye lotes caducados o agotados. | RF 10, 10.1 |
@@ -61,6 +61,21 @@ se usa desde el navegador.
 | Usuarios (`usuarios.html`) | Alta y edición de usuarios (Administrador / Cajero), activar/desactivar; contraseñas alfanuméricas de al menos 8 caracteres. | RF 1, 1.1, 14 |
 | Bitácora (`bitacora.html`) | Registro de solo lectura de inicios de sesión, cambios de catálogo, ventas, cancelaciones, mermas, respaldos, etc. | RF 13 |
 | Respaldos (`respaldos.html`) | Respaldo `.sql` manual, diario a una hora programada y al cerrar el sistema; copia a unidad externa e histórico de 30 días. | RF 21 |
+
+### Cobro rápido en Caja (RF 16: máximo 3 interacciones)
+
+Una venta de un solo producto se completa en **3 toques con cualquier forma de pago**; el
+aviso de "Venta registrada" (con el cambio) desaparece solo, no hay que cerrarlo.
+
+| Forma de pago | Toques | Secuencia |
+|---|:---:|---|
+| Efectivo, pago exacto | 3 | producto → **Cobrar** → **Pago exacto** |
+| Tarjeta externa | 3 | producto → **Cobrar** → **Tarjeta** |
+| Efectivo con billete y cambio | 3 | producto → **Cobrar** → **$50 / $100 / $200 / $500** (solo se habilitan los que alcanzan; el cambio sale en el aviso) |
+| Otro monto (caso especial) | 4–5 | producto → **Cobrar** → "Otro monto o forma de pago" → capturar monto → **Confirmar pago** (o Enter) |
+
+Un doble toque no cobra dos veces: mientras se registra la venta, los botones de cobro se
+deshabilitan.
 
 ---
 
@@ -372,8 +387,13 @@ se prueban con Node si está instalado (si no, esas comprobaciones se omiten).
 |---|---|
 | `prueba_caja_sin_backend.py` | Caja sin catálogo simulado: sin backend avisa y no permite cobrar. |
 | `prueba_caja_stock_factura.py` | Límite de la comanda según el stock compartido entre recetas (RF 7, 7.1) y factura `FAC-####` en Recepción (RF 18). |
+| `prueba_bitacora_inmutable.py` | La bitácora rechaza UPDATE/DELETE en la base (triggers) e INSERT sigue funcionando (RF 13). |
+| `prueba_cobro_rapido.py` | Venta de un producto en 3 toques con pago exacto, tarjeta o billete; sin `alert()`; Enter y doble toque (RF 16). |
+| `prueba_contrasenas.py` | Contraseña solo con letras y números, mínimo 8, en alta, edición y recuperación (RF 1.1). |
 | `prueba_catalogos_estado.py` | Editar, desactivar/activar y eliminar insumos y productos. |
 | `prueba_errores_sesion.py` | Mensajes de error y cierre de sesión. |
+| `prueba_inventario_vigente.py` | Inventario, Caducidades, Panel y Caja muestran la misma existencia vigente tras cada movimiento; semáforo en tiempo real (RF 8, 10). |
+| `prueba_lote.py` | Campo Lote en Recepción: obligatorio, formato, único por insumo y visible en todas las pantallas y reportes (RF 4). |
 | `prueba_migraciones.py` | Migraciones sobre una base con el esquema anterior: idempotentes y el sistema funciona después. |
 | `prueba_panel_acciones.py` | Botones de acciones del panel principal y badges. |
 | `prueba_reportes.py` | Reportes PDF y CSV de ventas, consumo y mermas (RF 12). |
