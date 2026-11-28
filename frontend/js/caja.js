@@ -5,20 +5,13 @@
 
 const API_URL = `${API_BASE}/api/ventas`;
 
-// Catálogo local de respaldo (se usa si el backend aún no está encendido)
-const CATALOGO_RESPALDO = [
-  { id_producto: 1, nombre: "Café americano", categoria: "Bebidas calientes", precio: 35.00, disponible: true },
-  { id_producto: 2, nombre: "Capuchino",      categoria: "Bebidas calientes", precio: 45.00, disponible: true },
-  { id_producto: 3, nombre: "Latte",          categoria: "Bebidas calientes", precio: 50.00, disponible: true },
-  { id_producto: 4, nombre: "Chocolate",      categoria: "Bebidas calientes", precio: 45.00, disponible: true },
-  { id_producto: 5, nombre: "Frappé",         categoria: "Bebidas frías",     precio: 60.00, disponible: true },
-  { id_producto: 6, nombre: "Latte frío",     categoria: "Bebidas frías",     precio: 52.00, disponible: true },
-  { id_producto: 7, nombre: "Panini",         categoria: "Alimentos",         precio: 55.00, disponible: true },
-  { id_producto: 8, nombre: "Pastel",         categoria: "Alimentos",         precio: 40.00, disponible: false } // Sin stock (RF 7.1)
-];
+// Sin catálogo simulado: si el backend no responde, Caja lo dice y no permite cobrar
+// (mostrar precios inventados ocultaría el error real).
+const MENSAJE_SIN_MENU = "No se pudo cargar el menú; verifica que el sistema esté encendido.";
 
 let productos = [];
-let stockInsumos = null;   // { id_insumo: cantidad vigente } desde el backend; null = sin datos (modo local)
+let stockInsumos = {};    // { id_insumo: cantidad vigente } desde el backend
+let menuCargado = false;  // false = el backend no respondió: no se puede cobrar
 let categoriaActual = "Bebidas calientes";
 let comanda = []; // [{ id_producto, nombre, precio, cantidad }]
 
@@ -27,7 +20,7 @@ document.addEventListener("DOMContentLoaded", () => {
   configurarEventos();
 });
 
-// 1. Cargar productos desde FastAPI o usar respaldo local
+// 1. Cargar productos desde FastAPI. Si no responde: aviso y cobro deshabilitado.
 async function cargarProductos() {
   try {
     const resp = await fetch(`${API_URL}/productos-disponibles`);
@@ -35,13 +28,30 @@ async function cargarProductos() {
     const data = await resp.json();
     productos = data.productos || [];
     stockInsumos = data.stock_insumos || {};
+    menuCargado = true;
   } catch (e) {
-    console.warn("Usando catálogo local de prueba en Caja:", e.message);
-    productos = CATALOGO_RESPALDO;
-    stockInsumos = null;
+    productos = [];
+    stockInsumos = {};
+    menuCargado = false;
   }
+  actualizarEstadoMenu();
   renderizarProductos();
   renderizarComanda();
+}
+
+function actualizarEstadoMenu() {
+  const btnCobrar = document.getElementById("btn-abrir-cobro");
+  if (btnCobrar) {
+    btnCobrar.disabled = !menuCargado;
+    btnCobrar.title = menuCargado ? "" : MENSAJE_SIN_MENU;
+  }
+  const alerta = document.getElementById("alerta-stock");
+  if (!menuCargado) {
+    alerta.textContent = MENSAJE_SIN_MENU;
+    alerta.style.display = "block";
+  } else if (alerta.textContent === MENSAJE_SIN_MENU) {
+    alerta.style.display = "none";
+  }
 }
 
 // ---------------------------------------------------------------
@@ -70,8 +80,7 @@ function consumoComanda() {
 function cuantosMasCaben(prod) {
   if (!prod) return Infinity;
   if (!prod.disponible) return 0;
-  if (stockInsumos === null || !Array.isArray(prod.receta)) return Infinity;   // modo local sin backend
-  if (prod.receta.length === 0) return 0;
+  if (!Array.isArray(prod.receta) || prod.receta.length === 0) return 0;
   const consumo = consumoComanda();
   let maximo = Infinity;
   prod.receta.forEach(r => {
@@ -102,6 +111,11 @@ function mostrarAvisoStock(prod) {
 function renderizarProductos() {
   const grid = document.getElementById("productos-grid");
   grid.innerHTML = "";
+
+  if (!menuCargado) {
+    grid.innerHTML = `<p style="color:#b91c1c;">${MENSAJE_SIN_MENU}</p>`;
+    return;
+  }
 
   const filtrados = productos.filter(p => p.categoria === categoriaActual);
 
@@ -327,6 +341,12 @@ let cobroEnCurso = false;   // evita cobrar dos veces si se hace doble clic en "
 
 async function procesarVenta() {
   if (cobroEnCurso) return;
+  if (!menuCargado) {
+    const errorSinMenu = document.getElementById("error-cobro");
+    errorSinMenu.textContent = MENSAJE_SIN_MENU;
+    errorSinMenu.style.display = "block";
+    return;
+  }
 
   const total = calcularTotal();
   const formaPago = document.querySelector('input[name="forma_pago"]:checked').value;
@@ -356,7 +376,7 @@ async function procesarVenta() {
   cobroEnCurso = true;
   btnConfirmar.disabled = true;
 
-  // --- Paso 1: llamar al servidor. Solo si NO hay conexión se simula la venta ---
+  // --- Paso 1: llamar al servidor. Sin conexión no se registra nada ni se simula ---
   let resp;
   try {
     resp = await fetch(`${API_URL}/cobrar`, {
@@ -367,12 +387,9 @@ async function procesarVenta() {
   } catch (err) {
     cobroEnCurso = false;
     btnConfirmar.disabled = false;
-    // Modo prueba sin backend encendido
-    cerrarModal("modal-cobro");
-    const cambioLocal = formaPago === "Efectivo" ? (montoRecibido - total) : 0;
-    alert(`[MODO LOCAL SIN BACKEND]\nVenta simulada por $${total.toFixed(2)}\nCambio: $${cambioLocal.toFixed(2)}`);
-    comanda = [];
-    renderizarComanda();
+    // La comanda se conserva: el cajero puede reintentar cuando el sistema responda
+    errorEl.textContent = "No se pudo conectar con el sistema; la venta no se registró. La comanda se conserva.";
+    errorEl.style.display = "block";
     return;
   }
 
