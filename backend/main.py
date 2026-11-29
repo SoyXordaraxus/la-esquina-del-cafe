@@ -8,7 +8,10 @@ from fastapi.staticfiles import StaticFiles
 from database import SessionLocal, engine
 from migraciones import aplicar_migraciones
 from services.errores import ErrorNegocio
-from routes import auth, panel, inventario, ventas, recepcion, caducidades, mermas, catalogos, usuarios, reportes, reportes_admin
+from routes import (
+    auth, bitacora, caducidades, catalogos, inventario, mermas, panel, recepcion, reportes, respaldos as rutas_respaldos,
+    usuarios, ventas,
+)
 from services import respaldos
 
 logging.basicConfig(level=logging.WARNING, format="%(levelname)s:     %(name)s - %(message)s")
@@ -53,7 +56,8 @@ app.include_router(mermas.router)
 app.include_router(catalogos.router)
 app.include_router(usuarios.router)
 app.include_router(reportes.router)
-app.include_router(reportes_admin.router)
+app.include_router(bitacora.router)
+app.include_router(rutas_respaldos.router)
 
 
 # Migraciones ligeras (migraciones.py): agrega a una base ya existente las columnas,
