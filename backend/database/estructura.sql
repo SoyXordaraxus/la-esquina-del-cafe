@@ -4,7 +4,7 @@ USE la_esquina_del_cafe;
 CREATE TABLE usuario (
     id_usuario INT AUTO_INCREMENT PRIMARY KEY,
     nombre_usuario VARCHAR(50) NOT NULL UNIQUE,
-    correo VARCHAR(50) NOT NULL UNIQUE,
+    correo VARCHAR(50) NULL UNIQUE,               -- opcional (CP-FUN-01); varios NULL permitidos
     contrasena VARCHAR(100) NOT NULL,
     rol VARCHAR(30) NOT NULL, -- 'Administrador' | 'Cajero'
     estado VARCHAR(20) DEFAULT 'Activo',

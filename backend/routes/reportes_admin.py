@@ -40,7 +40,7 @@ router = APIRouter(
 
 class UsuarioCrearSchema(BaseModel):
     nombre_usuario: str
-    correo: str
+    correo: Optional[str] = None   # opcional (CP-FUN-01); vacío -> NULL
     contrasena: str = Field(min_length=8)   # 422 si es corta (config.js lo traduce); el resto de RF 1.1 en el endpoint
     rol: str  # "Administrador" | "Cajero"
     id_admin: int = 1
@@ -48,7 +48,7 @@ class UsuarioCrearSchema(BaseModel):
 
 class UsuarioEditarSchema(BaseModel):
     nombre_usuario: str
-    correo: str
+    correo: Optional[str] = None
     contrasena: Optional[str] = None
     rol: str
     estado: str  # "Activo" | "Inactivo"
@@ -293,9 +293,14 @@ def exportar_reporte(
 PATRON_CORREO = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
-def _validar_correo(correo: str):
-    if not PATRON_CORREO.match(correo or ""):
+def _normalizar_correo(correo: Optional[str]) -> Optional[str]:
+    """Correo opcional: vacío -> None; si se captura, se valida el formato."""
+    valor = (correo or "").strip().lower()
+    if not valor:
+        return None
+    if not PATRON_CORREO.match(valor):
         raise HTTPException(status_code=400, detail="El correo electrónico no es válido. Ejemplo: nombre@dominio.com")
+    return valor
 
 
 def _validar_password_rf11(pwd: str):
@@ -325,16 +330,15 @@ def listar_usuarios(db: Session = Depends(get_db)):
 def crear_usuario(datos: UsuarioCrearSchema, db: Session = Depends(get_db), admin: Usuario = Depends(requiere_admin)):
     datos.id_admin = admin.id_usuario
     nombre = datos.nombre_usuario.strip()
-    correo = datos.correo.strip().lower()
-    if not nombre or not correo:
-        raise HTTPException(status_code=400, detail="Nombre de usuario y correo son obligatorios.")
+    if not nombre:
+        raise HTTPException(status_code=400, detail="El nombre de usuario es obligatorio.")
 
-    _validar_correo(correo)
+    correo = _normalizar_correo(datos.correo)
     _validar_password_rf11(datos.contrasena)
 
     if db.query(Usuario).filter(func.lower(Usuario.nombre_usuario) == nombre.lower()).first():
         raise HTTPException(status_code=409, detail=f"El nombre de usuario «{nombre}» ya está en uso. Elige otro.")
-    if db.query(Usuario).filter(func.lower(Usuario.correo) == correo).first():
+    if correo and db.query(Usuario).filter(func.lower(Usuario.correo) == correo).first():
         raise HTTPException(status_code=409, detail=f"El correo {correo} ya está registrado en otra cuenta.")
 
     rol_valido = "Administrador" if datos.rol == "Administrador" else "Cajero"
@@ -365,10 +369,9 @@ def editar_usuario(id_usuario: int, datos: UsuarioEditarSchema, db: Session = De
         raise HTTPException(status_code=404, detail="Usuario no encontrado.")
 
     nombre = datos.nombre_usuario.strip()
-    correo = datos.correo.strip().lower()
-    if not nombre or not correo:
-        raise HTTPException(status_code=400, detail="Nombre de usuario y correo son obligatorios.")
-    _validar_correo(correo)
+    if not nombre:
+        raise HTTPException(status_code=400, detail="El nombre de usuario es obligatorio.")
+    correo = _normalizar_correo(datos.correo)
 
     dup_user = (
         db.query(Usuario)
@@ -378,7 +381,7 @@ def editar_usuario(id_usuario: int, datos: UsuarioEditarSchema, db: Session = De
     if dup_user:
         raise HTTPException(status_code=409, detail=f"El nombre de usuario «{nombre}» ya está en uso. Elige otro.")
 
-    dup_mail = (
+    dup_mail = correo and (
         db.query(Usuario)
         .filter(func.lower(Usuario.correo) == correo, Usuario.id_usuario != id_usuario)
         .first()

@@ -8,7 +8,7 @@ class Usuario(Base):
     __tablename__ = "usuario"
     id_usuario = Column(Integer, primary_key=True, autoincrement=True)
     nombre_usuario = Column(String(50), nullable=False, unique=True)
-    correo = Column(String(50), nullable=False, unique=True)
+    correo = Column(String(50), nullable=True, unique=True)   # opcional (RF 1 no lo pide); si se captura, único
     contrasena = Column(String(100), nullable=False)
     rol = Column(String(30), nullable=False)
     estado = Column(String(20), default="Activo")

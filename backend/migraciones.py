@@ -144,6 +144,44 @@ def _paso_devoluciones_y_corte(conn: Connection, ctx: Contexto) -> None:
         _agregar_columna(conn, ctx, tabla, columna, ddl)
 
 
+def _paso_correo_opcional(conn: Connection, ctx: Contexto) -> None:
+    """
+    CP-FUN-01: usuario.correo pasa a ser opcional (NULL) y sigue siendo único si se captura.
+    MySQL: MODIFY ... NULL. SQLite no permite quitar NOT NULL: se reconstruye la tabla usuario
+    (mismas columnas e ids; las llaves foráneas de otras tablas apuntan al nombre "usuario").
+    Las cadenas vacías se guardan como NULL.
+    """
+    if "usuario" not in ctx.tablas:
+        return
+    col = _columnas(conn, "usuario").get("correo")
+    if col is None:
+        return
+    if not col["nullable"]:
+        if ctx.motor == "mysql":
+            conn.execute(text("ALTER TABLE usuario MODIFY correo VARCHAR(50) NULL"))
+        else:
+            conn.execute(text(
+                "CREATE TABLE usuario__nuevo ("
+                " id_usuario INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,"
+                " nombre_usuario VARCHAR(50) NOT NULL UNIQUE,"
+                " correo VARCHAR(50) UNIQUE,"
+                " contrasena VARCHAR(100) NOT NULL,"
+                " rol VARCHAR(30) NOT NULL,"
+                " estado VARCHAR(20) DEFAULT 'Activo',"
+                " fecha_registro TIMESTAMP DEFAULT CURRENT_TIMESTAMP)"
+            ))
+            conn.execute(text(
+                "INSERT INTO usuario__nuevo (id_usuario, nombre_usuario, correo, contrasena, rol, estado, fecha_registro) "
+                "SELECT id_usuario, nombre_usuario, correo, contrasena, rol, estado, fecha_registro FROM usuario"
+            ))
+            conn.execute(text("DROP TABLE usuario"))
+            conn.execute(text("ALTER TABLE usuario__nuevo RENAME TO usuario"))
+        ctx.aplicados.append("usuario.correo: ahora es opcional")
+    r = conn.execute(text("UPDATE usuario SET correo = NULL WHERE correo IS NOT NULL AND TRIM(correo) = ''"))
+    if r.rowcount:
+        ctx.aplicados.append(f"usuario.correo: {r.rowcount} correo(s) vacío(s) guardados como NULL")
+
+
 MENSAJE_BITACORA = "La bitácora es de solo lectura"
 TRIGGERS_BITACORA = {
     "trg_bitacora_no_update": "UPDATE",
@@ -187,6 +225,7 @@ PASOS: List[Callable[[Connection, Contexto], None]] = [
     _paso_codigo_lote,
     _paso_triggers_bitacora,
     _paso_devoluciones_y_corte,
+    _paso_correo_opcional,
 ]
 
 

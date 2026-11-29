@@ -15,8 +15,8 @@ function mostrarMensajeUsuarios(texto, esError = false) {
 // Mismas reglas que el backend (RF 1.1); devuelve el primer problema o null
 function validarFormularioUsuario(payload, idEditando) {
   if (!payload.nombre_usuario) return "El nombre de usuario es obligatorio.";
-  if (!payload.correo) return "El correo electrónico es obligatorio.";
-  if (!PATRON_CORREO.test(payload.correo)) return "El correo electrónico no es válido. Ejemplo: nombre@dominio.com";
+  // El correo es opcional; si se captura, debe tener formato válido y no repetirse
+  if (payload.correo && !PATRON_CORREO.test(payload.correo)) return "El correo electrónico no es válido. Ejemplo: nombre@dominio.com";
 
   const pass = payload.contrasena;
   if (!idEditando && !pass) return "La contraseña es obligatoria.";
@@ -26,7 +26,7 @@ function validarFormularioUsuario(payload, idEditando) {
   if (otro.some(u => u.nombre_usuario.toLowerCase() === payload.nombre_usuario.toLowerCase())) {
     return `El nombre de usuario «${payload.nombre_usuario}» ya está en uso. Elige otro.`;
   }
-  if (otro.some(u => u.correo.toLowerCase() === payload.correo.toLowerCase())) {
+  if (payload.correo && otro.some(u => (u.correo || "").toLowerCase() === payload.correo.toLowerCase())) {
     return `El correo ${payload.correo.toLowerCase()} ya está registrado en otra cuenta.`;
   }
   return null;
@@ -50,7 +50,7 @@ function abrirEditarUsuario(id) {
   document.getElementById("titulo-modal-usr").textContent = "Editar usuario";
   document.getElementById("usr-id").value = u.id_usuario;
   document.getElementById("usr-nombre").value = u.nombre_usuario;
-  document.getElementById("usr-correo").value = u.correo;
+  document.getElementById("usr-correo").value = u.correo || "";
   document.getElementById("usr-rol").value = u.rol;
   document.getElementById("usr-estado").value = u.estado;
   document.getElementById("usr-pass").value = "";
@@ -108,7 +108,7 @@ async function cargarUsuarios() {
   document.getElementById("tabla-usuarios").innerHTML = listaUsuarios.map(u => `
     <tr>
       <td><strong>${escaparHtml(u.nombre_usuario)}</strong></td>
-      <td>${escaparHtml(u.correo)}</td>
+      <td>${u.correo ? escaparHtml(u.correo) : "—"}</td>
       <td>${escaparHtml(u.rol)}</td>
       <td>${u.estado === "Activo" ? '<span class="badge badge-verde">Activo</span>' : '<span class="badge badge-rojo">Inactivo</span>'}</td>
       <td>${escaparHtml(u.fecha_registro)}</td>

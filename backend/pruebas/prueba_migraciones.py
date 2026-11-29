@@ -110,6 +110,19 @@ ok("cantidad_devuelta" in columnas("detalle_venta") and "total_devuelto" in colu
 ok({"fecha_corte", "ventas_efectivo", "cancelaciones_efectivo", "devoluciones_efectivo"} <= columnas("corte_caja"),
    "corte_caja con fecha y desglose del efectivo")
 
+print("== CP-FUN-01 correo opcional")
+info = {fila[1]: fila for fila in consulta("PRAGMA table_info(usuario)")}
+ok(info["correo"][3] == 0, "usuario.correo ya acepta NULL (tabla reconstruida en SQLite)")
+ok(consulta("SELECT id_usuario, nombre_usuario, correo FROM usuario ORDER BY id_usuario")
+   == [(1, "Admin Viejo", "admin@viejo.mx"), (2, "Cajero Viejo", "cajero@viejo.mx")], "se conservan los usuarios y sus ids")
+ok(consulta("SELECT count(*) FROM bitacora WHERE id_usuario = 1") == [(1,)], "la bitácora sigue apuntando a sus usuarios")
+try:
+    with sqlite3.connect(RUTA_BD) as c_:
+        c_.execute("INSERT INTO usuario (nombre_usuario, correo, contrasena, rol) VALUES ('Repetido', 'admin@viejo.mx', 'x', 'Cajero')")
+    ok(False, "el correo sigue siendo único")
+except sqlite3.IntegrityError:
+    ok(True, "el correo sigue siendo único")
+
 print("== preparar.py bd (iniciar.bat) sobre una base existente")
 salida = subprocess.run([sys.executable, "preparar.py", "bd"], cwd=BACKEND, capture_output=True, text=True,
                         env={**os.environ, "DATABASE_URL": f"sqlite:///{RUTA_BD}"})
