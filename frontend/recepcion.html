@@ -60,18 +60,17 @@
               <!-- RF 4: código del lote del proveedor; letras, números y guiones (3 a 30) -->
               <input type="text" id="rec-lote" pattern="[A-Za-z0-9\-]{3,30}" minlength="3" maxlength="30" required
                      placeholder="LA-011126" title="De 3 a 30 letras, números o guiones (ej. LA-011126)" autocomplete="off"
+                     aria-describedby="rec-lote-ayuda"
                      style="width:100%; padding:10px; border-radius:8px; border:1px solid #d6cec2; text-transform:uppercase;">
+              <small id="rec-lote-ayuda" style="display:block; margin-top:4px; font-size:0.78rem; color:var(--texto-suave);">Código impreso por el proveedor en el empaque (ej. LA-011126); identifica el grupo con la misma caducidad.</small>
             </div>
 
             <div>
-              <label for="rec-factura" style="display:block; font-weight:600; margin-bottom:6px;">No. de factura/nota *</label>
-              <!-- RF 18: prefijo fijo "FAC-" + 3 a 8 dígitos -->
-              <div style="display:flex; align-items:stretch;">
-                <span style="padding:10px; border:1px solid #d6cec2; border-right:none; border-radius:8px 0 0 8px; background:#f5f0eb; font-weight:600; color:#5c4d3c;">FAC-</span>
-                <input type="text" id="rec-factura" inputmode="numeric" pattern="[0-9]{3,8}" minlength="3" maxlength="8" required
-                       placeholder="1045" title="De 3 a 8 dígitos (ej. 1045)" autocomplete="off"
-                       style="flex:1; min-width:0; padding:10px; border-radius:0 8px 8px 0; border:1px solid #d6cec2;">
-              </div>
+              <label for="rec-factura" style="display:block; font-weight:600; margin-bottom:6px;">Nota de recepción (opcional)</label>
+              <!-- RF 4 no la pide; se guarda en numero_factura (Diseño v2.1). Texto libre corto, no se repite para el mismo insumo -->
+              <input type="text" id="rec-factura" maxlength="30" placeholder="Ej: nota 1045 o remisión A-77"
+                     title="Opcional, hasta 30 caracteres" autocomplete="off"
+                     style="width:100%; padding:10px; border-radius:8px; border:1px solid #d6cec2;">
             </div>
 
             <div>
@@ -93,7 +92,7 @@
                   <th style="padding:10px;">Recibido</th>
                   <th style="padding:10px;">Disponible</th>
                   <th style="padding:10px;">Caducidad</th>
-                  <th style="padding:10px;">Factura/nota</th>
+                  <th style="padding:10px;">Nota de recepción</th>
                 </tr>
               </thead>
               <tbody id="tabla-lotes-body">

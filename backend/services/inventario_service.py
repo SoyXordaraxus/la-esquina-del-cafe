@@ -110,9 +110,9 @@ def sincronizar_caducidades(db: Session, hoy: Optional[date] = None) -> int:
 # =====================================================================
 # Recepción de mercancía (RF 2, RF 4, RF 4.1, RF 18)
 # =====================================================================
-# RF 18: número de factura con formato fijo "FAC-" + 3 a 8 dígitos (FAC-1045, FAC-45425).
-# Solo se valida en lotes nuevos; los lotes ya guardados con otro formato se conservan.
-PATRON_FACTURA = re.compile(r"^FAC-\d{3,8}$")
+# Nota de recepción (opcional): RF 4 no la pide; se conserva en lote_insumo.numero_factura
+# porque el Diseño v2.1 define ese campo. Texto libre corto, sin repetirse para el mismo insumo.
+LARGO_MAX_NOTA = 30
 # RF 4: código de lote del proveedor: letras, números y guiones, de 3 a 30 caracteres.
 PATRON_LOTE = re.compile(r"^[A-Z0-9-]{3,30}$")
 
@@ -126,12 +126,15 @@ MOTIVOS_MERMA = ("Caducidad", "Derrame", "Error de preparación", "Daño en empa
 LIMITE_MERMA_SIN_AUTORIZACION = 100.00   # MXN
 
 
-def normalizar_factura(texto: Optional[str]) -> str:
-    valor = (texto or "").strip().upper()
+def normalizar_nota(texto: Optional[str]) -> Optional[str]:
+    """Nota de recepción opcional: None si viene vacía; espacios internos colapsados; máx. 30 caracteres."""
+    valor = " ".join((texto or "").split())
     if not valor:
-        raise DatosInvalidos("El número de factura es obligatorio (formato FAC-1045).")
-    if not PATRON_FACTURA.fullmatch(valor):
-        raise DatosInvalidos("El número de factura debe tener el formato FAC- seguido de 3 a 8 dígitos (ej. FAC-1045).")
+        return None
+    if len(valor) > LARGO_MAX_NOTA:
+        raise DatosInvalidos(f"La nota de recepción admite como máximo {LARGO_MAX_NOTA} caracteres.")
+    if any(not ch.isprintable() for ch in valor):
+        raise DatosInvalidos("La nota de recepción solo admite texto (sin caracteres de control).")
     return valor
 
 
@@ -257,13 +260,15 @@ def registrar_entrada_lote(db: Session, id_usuario: int, id_insumo: int, codigo_
         if caducidad and caducidad < hoy_local():
             raise DatosInvalidos("La fecha de caducidad no puede ser anterior a hoy.")
 
-        factura = normalizar_factura(numero_factura)
-        repetida = db.query(LoteInsumo.id_lote).filter(
-            LoteInsumo.id_insumo == insumo.id_insumo,
-            func.upper(func.trim(LoteInsumo.numero_factura)) == factura,
-        ).first()
-        if repetida:
-            raise Conflicto("Esa factura ya fue registrada para este insumo.")
+        nota = normalizar_nota(numero_factura)
+        if nota is not None:
+            # Se compara en Python (casefold + espacios colapsados): UPPER() de SQLite no
+            # convierte acentos y "Remisión" no chocaría con "REMISIÓN".
+            existentes = db.query(LoteInsumo.numero_factura).filter(
+                LoteInsumo.id_insumo == insumo.id_insumo, LoteInsumo.numero_factura.isnot(None),
+            ).all()
+            if any(" ".join(n.split()).casefold() == nota.casefold() for (n,) in existentes):
+                raise Conflicto(f"La nota de recepción «{nota}» ya está registrada para «{insumo.nombre}».")
 
         codigo = normalizar_lote(codigo_lote)
         lote_repetido = db.query(LoteInsumo.id_lote).filter(
@@ -282,7 +287,7 @@ def registrar_entrada_lote(db: Session, id_usuario: int, id_insumo: int, codigo_
             cantidad_disponible=cantidad_convertida,
             costo_unitario=costo_unitario,
             caducidad=caducidad,
-            numero_factura=factura,
+            numero_factura=nota,
             estado=LOTE_VIGENTE,
         )
         db.add(nuevo_lote)
@@ -293,10 +298,11 @@ def registrar_entrada_lote(db: Session, id_usuario: int, id_insumo: int, codigo_
             id_usuario=id_usuario,
             tipo_movimiento="Entrada",
             cantidad=cantidad_convertida,
-            motivo=f"Recepción del lote {codigo} (#{nuevo_lote.id_lote}) - Factura: {factura}",
+            motivo=f"Recepción del lote {codigo} (#{nuevo_lote.id_lote})" + (f" - Nota: {nota}" if nota else ""),
         ))
         registrar_bitacora(db, id_usuario, "ENTRADA_INSUMO",
-                           f"{insumo.nombre} · +{cantidad_convertida:g} {insumo.unidad_medida} · Lote {codigo} · Factura {factura}")
+                           f"{insumo.nombre} · +{cantidad_convertida:g} {insumo.unidad_medida} · Lote {codigo}"
+                           + (f" · Nota {nota}" if nota else ""))
         db.commit()
         db.refresh(nuevo_lote)
         return {

@@ -119,9 +119,10 @@ function normalizarLote(texto) {
   return String(texto || "").trim().toUpperCase();
 }
 
-// Acepta lo que se pegue (ej. "FAC-1045") y deja solo los dígitos, máximo 8
-function soloDigitosFactura(texto) {
-  return String(texto || "").replace(/^\s*FAC-/i, "").replace(/\D/g, "").slice(0, 8);
+// Nota de recepción (opcional): texto libre corto; vacía -> null (mismas reglas que el backend)
+const LARGO_MAX_NOTA = 30;
+function normalizarNota(texto) {
+  return String(texto || "").trim().split(/\s+/).filter(Boolean).join(" ");
 }
 
 document.addEventListener("DOMContentLoaded", () => {
@@ -129,12 +130,6 @@ document.addEventListener("DOMContentLoaded", () => {
   cargarTablaLotes();
 
   document.getElementById("rec-insumo").addEventListener("change", actualizarUnidadPorDefecto);
-
-  // El input de factura solo acepta dígitos; el prefijo "FAC-" es fijo en pantalla
-  const inputFactura = document.getElementById("rec-factura");
-  inputFactura.addEventListener("input", () => {
-    inputFactura.value = soloDigitosFactura(inputFactura.value);
-  });
 
   document.getElementById("form-recepcion").addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -147,9 +142,9 @@ document.addEventListener("DOMContentLoaded", () => {
       return;
     }
 
-    const digitos = soloDigitosFactura(document.getElementById("rec-factura").value);
-    if (!/^\d{3,8}$/.test(digitos)) {
-      mostrarMensajeRecepcion("El número de factura debe tener de 3 a 8 dígitos (ej. FAC-1045).", true);
+    const nota = normalizarNota(document.getElementById("rec-factura").value);
+    if (nota.length > LARGO_MAX_NOTA) {
+      mostrarMensajeRecepcion(`La nota de recepción admite como máximo ${LARGO_MAX_NOTA} caracteres.`, true);
       return;
     }
 
@@ -161,7 +156,7 @@ document.addEventListener("DOMContentLoaded", () => {
       costo_unitario: parseFloat(document.getElementById("rec-costo").value),
       caducidad: cadVal || null,
       codigo_lote: codigoLote,
-      numero_factura: `FAC-${digitos}`
+      numero_factura: nota || null
     };
 
     try {

@@ -1,10 +1,10 @@
 """
-Prueba de: límite de la comanda según stock compartido (RF 7 / RF 7.1) y
-número de factura FAC-#### en Recepción (RF 18).
+Prueba de: límite de la comanda según stock compartido (RF 7 / RF 7.1).
+(La nota de recepción, antes "factura FAC-####", se prueba en prueba_nota_recepcion.py.)
 
 Uso (desde backend/):  python3 pruebas/prueba_caja_stock_factura.py
 Usa una base SQLite temporal (o DATABASE_URL si se define, debe estar vacía).
-Las partes del frontend (caja.js, recepcion.js) se ejecutan con Node si está instalado.
+La parte del frontend (caja.js) se ejecuta con Node si está instalado.
 """
 import json
 import os
@@ -117,67 +117,12 @@ d2 = {p["nombre"]: p for p in disponibles()["productos"]}
 ok(d2["Latte"]["max_porciones"] == 0 and not d2["Latte"]["disponible"] and d2["Capuchino"]["max_porciones"] == 0,
    "tras la venta ya no hay leche -> Latte y Capuchino con max_porciones 0")
 
-# ------------------------------------------------------------------ recepción: número de factura
-print("== Recepción: número de factura FAC-#### (RF 18)")
-with SessionLocal() as db:
-    ID_PAN = db.scalar(select(Insumo.id_insumo).where(Insumo.nombre == "Pan para panini"))
-    ID_QUESO = db.scalar(select(Insumo.id_insumo).where(Insumo.nombre == "Queso para panini"))
-cad = str(hoy_local() + timedelta(days=5))
-
-
-_lotes_usados = iter(range(1, 1000))
-
-
-def recibir(factura, id_insumo=None, **extra):
-    # Cada recepción con un lote distinto (RF 4): esta prueba revisa solo la factura
-    cuerpo = {"id_insumo": id_insumo or ID_PAN, "cantidad_ingresada": 1, "unidad_compra": "paq", "costo_unitario": 60, "caducidad": cad,
-              "codigo_lote": f"PR-{next(_lotes_usados):03d}", **extra}
-    if factura is not ...:
-        cuerpo["numero_factura"] = factura
-    return c.post("/api/almacen/recepcion", headers=K, json=cuerpo)
-
-
-for invalida in ("555555", "FAC-12", "FAC-123456789", "FAC-12a4", "FAC 1045", "LA-001", "FAC-", "XFAC-1045"):
-    r = recibir(invalida)
-    ok(r.status_code == 400 and "FAC-" in r.json().get("detail", ""), f"factura «{invalida}» -> 400: {r.json().get('detail')}")
-r = recibir(...)
-ok(r.status_code == 400 and "obligatorio" in r.json()["detail"], f"sin factura -> 400: {r.json().get('detail')}")
-r = recibir("   ")
-ok(r.status_code == 400 and "obligatorio" in r.json()["detail"], "factura en blanco -> 400")
-
-r = recibir("FAC-1045")
-ok(r.status_code == 201 and r.json().get("id_lote"), f"FAC-1045 válida -> 201: {r.status_code}")
-r = recibir("FAC-45425678")
-ok(r.status_code == 201, f"FAC- con 8 dígitos -> 201: {r.status_code}")
-r = recibir("FAC-1045")
-ok(r.status_code == 409 and r.json()["detail"] == "Esa factura ya fue registrada para este insumo.",
-   f"FAC-1045 repetida para el mismo insumo -> 409: {r.json().get('detail')}")
-r = recibir(" fac-1045 ")
-ok(r.status_code == 409, f"misma factura con espacios/minúsculas -> 409: {r.status_code}")
-r = recibir("FAC-1045", id_insumo=ID_QUESO, unidad_compra="kg")
-ok(r.status_code == 201, f"misma factura para OTRO insumo (una factura trae varios insumos) -> 201: {r.status_code}")
-lotes = c.get("/api/almacen/lotes", headers=A).json()["lotes"]
-ok(sum(1 for l in lotes if l["numero_factura"] == "FAC-1045") == 2, "se guardaron 2 lotes con FAC-1045 (pan y queso)")
-
-print("== Seed y lotes existentes")
-with SessionLocal() as db:
-    facturas = [f for (f,) in db.execute(select(LoteInsumo.numero_factura))]
-    import re
-    ok(all(re.fullmatch(r"FAC-\d{3,8}", f or "") for f in facturas), "todos los lotes del seed (y de esta prueba) usan FAC-####")
-    # Un lote viejo con otro formato no estorba: se puede seguir vendiendo/listando
-    db.add(LoteInsumo(id_insumo=ID_PAN, cantidad_recibida=5, cantidad_disponible=5, costo_unitario=60,
-                      caducidad=hoy_local() + timedelta(days=5), numero_factura="LA-001", codigo_lote="LA-001", estado="Vigente"))
-    db.commit()
-ok(c.get("/api/almacen/lotes", headers=A).status_code == 200 and any(l["numero_factura"] == "LA-001" for l in c.get("/api/almacen/lotes", headers=A).json()["lotes"]),
-   "un lote antiguo con «LA-001» se sigue listando (solo se validan los nuevos)")
-ok(recibir("FAC-2001").status_code == 201, "y se pueden recibir lotes nuevos para ese insumo")
-
 # ------------------------------------------------------------------ frontend
 NODE = shutil.which("node")
 if not NODE:
     print("== Node no está instalado: se omiten las pruebas del frontend")
 else:
-    print("== Frontend (Node): caja.js limita la comanda y recepcion.js arma FAC-####")
+    print("== Frontend (Node): caja.js limita la comanda")
     # Catálogo controlado: leche para 10 lattes / 13 capuchinos
     catalogo = {
         "productos": [
@@ -285,28 +230,6 @@ function contexto(pagina, respuestas) {
   res.recargasTrasCobro = cj.peticiones.filter(p => p.url.endsWith("/productos-disponibles")).length - antes2;
   res.comandaTrasCobro = vm.runInContext("comanda.length", cj);
 
-  // ---------------- Recepción
-  const rc = contexto("recepcion.html", { "GET /api/almacen/catalogos": [200, { insumos: [{ id_insumo: 5, nombre: "Pan", unidad_medida: "pza", unidad_compra: "paq" }], proveedores: [] }],
-                                          "POST /api/almacen/recepcion": [201, { mensaje: "Lote registrado", cantidad_guardada: 10, unidad_base: "pza", insumo: "Pan" }] });
-  rc.alCargar();
-  await new Promise(r => setImmediate(r));
-  const fac = rc.elementos["rec-factura"];
-  fac.value = "FAC-10a45"; rc.oyentes["rec-factura:input"].forEach(f => f());
-  res.facturaFiltrada = fac.value;
-  Object.assign(rc.document.getElementById("rec-insumo"), { value: "5" });
-  Object.assign(rc.document.getElementById("rec-cantidad"), { value: "1" });
-  Object.assign(rc.document.getElementById("rec-unidad"), { value: "paq" });
-  Object.assign(rc.document.getElementById("rec-costo"), { value: "60" });
-  Object.assign(rc.document.getElementById("rec-lote"), { value: " la-011126 " });
-  const enviar = () => Promise.all(rc.oyentes["form-recepcion:submit"].map(f => f({ preventDefault() {} })));
-  fac.value = "12";
-  await enviar();
-  res.postCorto = rc.peticiones.filter(p => p.metodo === "POST").length;
-  res.msgCorto = rc.elementos["alerta-recepcion"].innerHTML;
-  fac.value = "1045";
-  await enviar();
-  const post = rc.peticiones.find(p => p.metodo === "POST");
-  res.cuerpoRecepcion = post && JSON.parse(post.cuerpo);
   console.log(JSON.stringify(res));
 })().catch(e => { console.error(e); process.exit(1); });
 """
@@ -334,10 +257,6 @@ function contexto(pagina, respuestas) {
         ok(res["quedanCapuTrasQuitar"] == "1", f"al quitar un latte se libera leche: vuelve a caber 1 capuchino -> {res['quedanCapuTrasQuitar']}")
         ok(res["recargasTrasRechazo"] == 1 and "Inventario insuficiente" in res["alertaRechazo"], "cobro rechazado -> muestra el error y vuelve a cargar disponibilidad")
         ok(res["recargasTrasCobro"] == 1 and res["comandaTrasCobro"] == 0, "cobro exitoso -> vacía la comanda y vuelve a cargar disponibilidad")
-        ok(res["facturaFiltrada"] == "1045", f"el input de factura solo deja dígitos (pegar «FAC-10a45» -> «{res['facturaFiltrada']}»)")
-        ok(res["postCorto"] == 0 and "3 a 8 d" in res["msgCorto"], "factura con menos de 3 dígitos no se envía y muestra aviso")
-        ok(res["cuerpoRecepcion"] and res["cuerpoRecepcion"]["numero_factura"] == "FAC-1045", f"se envía numero_factura «FAC-1045»: {res['cuerpoRecepcion']}")
-        ok(res["cuerpoRecepcion"] and res["cuerpoRecepcion"].get("codigo_lote") == "LA-011126", "y el lote por separado, en mayúsculas: «LA-011126»")
 
 print()
 print("RESULTADO:", "TODO OK" if not fallas else f"{len(fallas)} FALLA(S)")

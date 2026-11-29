@@ -118,7 +118,7 @@ const CAMPOS_API = {
   id_insumo: ["El insumo", "m"], id_proveedor: ["El proveedor", "m"], id_lote: ["El lote", "m"],
   id_producto: ["El producto", "m"], cantidad: ["La cantidad", "f"],
   cantidad_ingresada: ["La cantidad recibida", "f"], costo_unitario: ["El costo unitario", "m"],
-  caducidad: ["La fecha de caducidad", "f"], numero_factura: ["El número de factura", "m"],
+  caducidad: ["La fecha de caducidad", "f"], numero_factura: ["La nota de recepción", "f"],
   motivo: ["El motivo", "m"], notas: ["Las notas", "fp"], password_admin: ["La contraseña del Administrador", "f"],
   forma_pago: ["La forma de pago", "f"], monto_recibido: ["El monto recibido", "m"],
   detalles: ["La comanda", "f"], fecha: ["La fecha", "f"],
