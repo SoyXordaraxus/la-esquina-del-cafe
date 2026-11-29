@@ -2,6 +2,14 @@ const API_CATALOGOS = `${API_BASE}/api/catalogos`;
 let listaProductos = [];
 let insumosActivos = [];
 
+function textoInsumoConUnidad(i) {
+  return i.unidad_medida ? `${i.nombre} · ${i.unidad_medida}` : i.nombre;
+}
+
+function ayudaCantidad(unidad) {
+  return `Cantidad en ${unidad || "unidad base"} por porción`;
+}
+
 // Las recetas nuevas solo ofrecen insumos activos. Al editar, un insumo que ya estaba en
 // la receta y ahora está inactivo (renglonActual) se muestra marcado para no cambiarlo
 // en silencio por otro; el backend solo lo acepta si el producto está inactivo.
@@ -15,9 +23,10 @@ function crearFilaReceta(idInsumo = "", cantidad = "", renglonActual = null) {
     opcionesInsumo.unshift({ id_insumo: renglonActual.id_insumo, nombre: `${renglonActual.insumo} (inactivo)`, unidad_medida: renglonActual.unidad_medida });
   }
 
+  // CP-FUN-03: cada insumo muestra su unidad base: "Yogur natural (envase de 150 g) · pza"
   const opciones = opcionesInsumo.map(i =>
     `<option value="${i.id_insumo}" data-unidad="${escaparHtml(i.unidad_medida)}" ${String(i.id_insumo) === String(idInsumo) ? "selected" : ""}>
-      ${escaparHtml(i.nombre)}
+      ${escaparHtml(textoInsumoConUnidad(i))}
     </option>`
   ).join("");
 
@@ -26,16 +35,22 @@ function crearFilaReceta(idInsumo = "", cantidad = "", renglonActual = null) {
 
   fila.innerHTML = `
     <select class="sel-insumo-receta" required>${opciones}</select>
-    <input type="number" class="inp-cant-receta" step="0.01" min="0.01" placeholder="Cantidad" value="${cantidad}" required>
+    <input type="number" class="inp-cant-receta" step="0.01" min="0.01" value="${cantidad}" required
+           placeholder="${escaparHtml(ayudaCantidad(unidadInicial))}" title="${escaparHtml(ayudaCantidad(unidadInicial))}">
     <span class="unidad-tag">${escaparHtml(unidadInicial)}</span>
     <button type="button" class="btn btn-peligro btn-quitar-renglon" title="Quitar insumo">Quitar</button>
+    <small class="ayuda-cantidad">${escaparHtml(ayudaCantidad(unidadInicial))}</small>
   `;
 
   const sel = fila.querySelector(".sel-insumo-receta");
   const tag = fila.querySelector(".unidad-tag");
+  const inp = fila.querySelector(".inp-cant-receta");
+  const ayuda = fila.querySelector(".ayuda-cantidad");
   sel.addEventListener("change", () => {
     const opt = sel.options[sel.selectedIndex];
-    tag.textContent = opt ? opt.dataset.unidad : "";
+    const unidad = opt ? opt.dataset.unidad : "";
+    tag.textContent = unidad;
+    inp.placeholder = inp.title = ayuda.textContent = ayudaCantidad(unidad);
   });
 
   fila.querySelector(".btn-quitar-renglon").addEventListener("click", () => {

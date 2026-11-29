@@ -18,7 +18,7 @@ async function cargarCatalogosRecepcion() {
 
     const selInsumo = document.getElementById("rec-insumo");
     selInsumo.innerHTML = catalogosInsumos.map(i =>
-      `<option value="${i.id_insumo}">${escaparHtml(i.nombre)} (Base: ${escaparHtml(i.unidad_medida)})</option>`
+      `<option value="${i.id_insumo}">${escaparHtml(i.nombre)} · ${escaparHtml(i.unidad_medida)}</option>`
     ).join("");
 
     const selProv = document.getElementById("rec-proveedor");

@@ -117,7 +117,7 @@ async function cargarDatosIniciales() {
   const select = document.getElementById("select-lote");
   select.innerHTML = `<option value="">-- Selecciona un insumo y lote --</option>` +
     lotesDisponibles.map(l =>
-      `<option value="${l.id_lote}">${textoLote(l)} (${l.cantidad_disponible} ${escaparHtml(l.unidad)}) [${l.estado}]</option>`
+      `<option value="${l.id_lote}">${textoLote(l)} · saldo ${l.cantidad_disponible} ${escaparHtml(l.unidad)} [${l.estado}]</option>`
     ).join("");
 
   // Preseleccionar si viene ?lote=ID desde caducidades.html
