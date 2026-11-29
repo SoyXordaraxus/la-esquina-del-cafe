@@ -56,6 +56,7 @@ SCRIPT = r"""
 const fs = require("fs"), vm = require("vm");
 const [argDatos, raiz] = process.argv.slice(-2);
 const catalogo = JSON.parse(argDatos);
+const { validarDoble } = require(raiz + "/backend/pruebas/datos/doble_validar_comanda.js");
 let toques = 0;
 function crearEl(id, extra = {}) {
   return Object.assign({ id, _html: "", get innerHTML() { return this._html; }, set innerHTML(v) { this._html = v; this.children = []; },
@@ -80,6 +81,7 @@ let respuestaCobro = [201, { id_venta: 41, cambio: 0 }];
 let resolverPendiente = null;
 ctx.window = { location: { protocol: "http:", hostname: "127.0.0.1", port: "8000", origin: "http://127.0.0.1:8000", pathname: "/caja.html", search: "", replace() {} },
   fetch: async (u, o = {}) => {
+    if (u.endsWith("/validar-comanda")) return { ok: true, status: 200, json: async () => validarDoble(catalogo, JSON.parse(o.body)) };
     ctx.peticiones.push({ url: u.replace("http://127.0.0.1:8000", ""), metodo: o.method || "GET", cuerpo: o.body ? JSON.parse(o.body) : null });
     if ((o.method || "GET") === "POST") {
       if (resolverPendiente === "esperar") await new Promise(r => { resolverPendiente = r; });
@@ -109,6 +111,7 @@ const posts = () => ctx.peticiones.filter(p => p.metodo === "POST");
     respuestaCobro = respuesta; toques = 0;
     const antes = posts().length, toastsAntes = ctx.toasts.length;
     await tocar(botonProducto(producto));          // 1. producto
+    await vm.runInContext("colaComanda", ctx);
     await tocar(el("btn-abrir-cobro"));            // 2. Cobrar
     const billetesHabilitados = billetes.filter(b => !b.disabled).map(b => b.dataset.billete);
     await tocar(boton);                            // 3. forma de pago
@@ -123,6 +126,7 @@ const posts = () => ctx.peticiones.filter(p => p.metodo === "POST");
   // Enter en el monto recibido
   toques = 0;
   await tocar(botonProducto("Café americano"));
+  await vm.runInContext("colaComanda", ctx);
   await tocar(el("btn-abrir-cobro"));
   el("input-recibido").value = "40";
   respuestaCobro = [201, { id_venta: 45, cambio: 5 }];
@@ -132,6 +136,7 @@ const posts = () => ctx.peticiones.filter(p => p.metodo === "POST");
   res.enter = { posts: posts().length - antesEnter, cuerpo: posts().slice(-1)[0].cuerpo };
   // Doble toque: el segundo no cobra otra vez
   await tocar(botonProducto("Café americano"));
+  await vm.runInContext("colaComanda", ctx);
   await tocar(el("btn-abrir-cobro"));
   resolverPendiente = "esperar";
   const antesDoble = posts().length;

@@ -78,6 +78,30 @@ ok(sorted((r["id_insumo"], r["cantidad"]) for r in latte["receta"]) == sorted([(
 ok(latte["max_porciones"] == 10, f"max_porciones Latte = 10 (2000/200) -> {latte['max_porciones']}")
 ok(capu["max_porciones"] == 13, f"max_porciones Capuchino = 13 (2000/150) -> {capu['max_porciones']}")
 ok(americano["max_porciones"] == 277, f"max_porciones Americano = 277 (5000/18) -> {americano['max_porciones']}")
+
+print("== POST /api/ventas/validar-comanda: el backend calcula cuánto más cabe (CP-IMP-02)")
+def validar(*renglones):
+    cuerpo = {"detalles": [{"id_producto": p["id_producto"], "cantidad": q} for p, q in renglones]}
+    return c.post("/api/ventas/validar-comanda", headers=K, json=cuerpo).json()
+def caben(r, p):
+    return r["productos"][str(p["id_producto"])]["max_adicional"]
+r = validar()
+ok(caben(r, latte) == 10 and caben(r, capu) == 13 and r["comanda_valida"], "comanda vacía: caben 10 lattes y 13 capuchinos")
+r = validar((latte, 6))
+ok(caben(r, latte) == 4 and caben(r, capu) == 5, f"con 6 lattes: caben 4 lattes y 5 capuchinos (leche compartida) -> {caben(r, latte)} / {caben(r, capu)}")
+r = validar((latte, 6), (capu, 4))
+ok(caben(r, capu) == 1, f"6 lattes + 4 capuchinos: cabe 1 capuchino más -> {caben(r, capu)}")
+r = validar((latte, 6), (capu, 5))
+ok(caben(r, latte) == 0 and caben(r, capu) == 0 and caben(r, americano) > 0 and r["comanda_valida"],
+   "6 lattes + 5 capuchinos: ya no cabe ni latte ni capuchino; el americano (sin leche) sí")
+r = validar((latte, 5), (capu, 5))
+ok(caben(r, capu) == 1, "al quitar un latte se libera leche: vuelve a caber 1 capuchino")
+r = validar((latte, 8), (capu, 5))
+ok(not r["comanda_valida"] and r["ajustada"] == [{"id_producto": latte["id_producto"], "cantidad": 8},
+                                                  {"id_producto": capu["id_producto"], "cantidad": 2}]
+   and r["cambios"] == [{"id_producto": capu["id_producto"], "nombre": "Capuchino", "antes": 5, "despues": 2}], f"comanda que no cabe: se ajusta en orden (8 lattes y 2 capuchinos) -> {r['ajustada']} {r['cambios']}")
+ok(caben(validar(), pastel) == 0, "Pastel sin stock: 0")
+ok(c.post("/api/ventas/validar-comanda", json={"detalles": []}).status_code == 401, "validar-comanda requiere sesión")
 ok(panini["max_porciones"] == 40, f"max_porciones Panini = 40 (limita el pan: 40 pzas) -> {panini['max_porciones']}")
 ok(pastel["max_porciones"] == 0 and pastel["disponible"] is False, "Pastel con lote agotado -> max_porciones 0, disponible false")
 ok(all(p["disponible"] == (p["max_porciones"] > 0) for p in d["productos"]), "disponible == (max_porciones > 0) en todos")
@@ -172,6 +196,7 @@ else:
 const fs = require("fs"), vm = require("vm");
 const [argDatos, raiz] = process.argv.slice(-2);
 const datos = JSON.parse(argDatos);
+const { validarDoble } = require(raiz + "/backend/pruebas/datos/doble_validar_comanda.js");
 function contexto(pagina, respuestas) {
   const elementos = {}, oyentes = {};
   // innerHTML = "..." vacía los hijos, como en el navegador
@@ -191,12 +216,14 @@ function contexto(pagina, respuestas) {
                  fetch: async (u, o = {}) => {
                    const url = u.replace("http://127.0.0.1:8000", "");
                    ctx.peticiones.push({ url, metodo: o.method || "GET", cuerpo: o.body || null });
+                   if (url.endsWith("/validar-comanda")) return { ok: true, status: 200, json: async () => validarDoble(datos.catalogo, JSON.parse(o.body)) };
                    const k = Object.keys(respuestas).find(r => r === (o.method || "GET") + " " + url);
                    const [status, cuerpo] = respuestas[k] || [200, {}];
                    return { ok: status < 400, status, json: async () => cuerpo };
                  }, addEventListener() {} };
   ctx.window.window = ctx.window;
   ctx.location = ctx.window.location;
+  ctx.validarDoble = cuerpo => validarDoble(datos.catalogo, cuerpo);
   vm.createContext(ctx);
   vm.runInContext(fs.readFileSync(raiz + "/frontend/js/config.js", "utf8"), ctx);
   vm.runInContext(`this.fetch = window.fetch;
@@ -215,30 +242,31 @@ function contexto(pagina, respuestas) {
   res.quedanInicial = grid().map(b => (b.innerHTML.match(/Quedan (\d+)/) || [])[1]);
   res.pastelDeshabilitado = boton("Pastel").disabled;
   // 6 lattes tocando el producto
-  for (let i = 0; i < 6; i++) boton("Latte").clicks[0]();
+  for (let i = 0; i < 6; i++) await boton("Latte").clicks[0]();
   res.quedanCapu = (boton("Capuchino").innerHTML.match(/Quedan (\d+)/) || [])[1];
   res.quedanLatte = (boton("Latte").innerHTML.match(/Quedan (\d+)/) || [])[1];
   // capuchinos: con leche para 2000 - 1200 = 800 ml -> solo caben 5 (150 c/u)
-  for (let i = 0; i < 4; i++) boton("Capuchino").clicks[0]();
+  for (let i = 0; i < 4; i++) await boton("Capuchino").clicks[0]();
   res.quedanCapuTras4 = (boton("Capuchino").innerHTML.match(/Quedan (\d+)/) || [])[1];
-  vm.runInContext("cambiarCantidad(2, 1)", cj);    // "+" del capuchino -> 5 (cabe)
+  await vm.runInContext("cambiarCantidad(2, 1)", cj);    // "+" del capuchino -> 5 (cabe)
   res.alertaAntes = cj.elementos["alerta-stock"].style.display;
   res.comanda5 = vm.runInContext("JSON.stringify(comanda.map(i => [i.nombre, i.cantidad]))", cj);
   res.capuAgotado = { disabled: boton("Capuchino").disabled, html: boton("Capuchino").innerHTML };
   res.latteAgotado = boton("Latte").disabled;                        // 6*200 + 5*150 = 1950 -> no cabe otro latte
   res.americanoLibre = boton("Americano").disabled;
   res.htmlComanda = cj.elementos["comanda-tbody"].children.map(tr => tr.innerHTML);
-  vm.runInContext("cambiarCantidad(2, 1)", cj);    // ya no cabe: no suma y avisa
+  await vm.runInContext("cambiarCantidad(2, 1)", cj);    // ya no cabe: no suma y avisa
   res.comandaTrasExceso = vm.runInContext("JSON.stringify(comanda.map(i => [i.nombre, i.cantidad]))", cj);
   res.aviso = { display: cj.elementos["alerta-stock"].style.display, texto: cj.elementos["alerta-stock"].textContent };
-  vm.runInContext("agregarAComanda(buscarProducto(1))", cj);   // tocar Latte agotado (por si llega a llamarse)
+  await vm.runInContext("agregarAComanda(buscarProducto(1))", cj);   // tocar Latte agotado (por si llega a llamarse)
   res.comandaTrasLatte = vm.runInContext("JSON.stringify(comanda.map(i => [i.nombre, i.cantidad]))", cj);
   res.avisoLatte = cj.elementos["alerta-stock"].textContent;
-  vm.runInContext("cambiarCantidad(1, -1)", cj);   // quitar un latte libera 200 ml -> cabe 1 capuchino más
+  await vm.runInContext("cambiarCantidad(1, -1)", cj);   // quitar un latte libera 200 ml -> cabe 1 capuchino más
   res.quedanCapuTrasQuitar = (boton("Capuchino").innerHTML.match(/Quedan (\d+)/) || [])[1];
   // Cobro rechazado -> vuelve a pedir disponibilidad
   const antes = cj.peticiones.filter(p => p.url.endsWith("/productos-disponibles")).length;
   vm.runInContext(`window.fetch = async (u, o = {}) => { peticiones.push({ url: u.replace("http://127.0.0.1:8000", ""), metodo: o.method || "GET" });
+    if (u.endsWith("/validar-comanda")) return { ok: true, status: 200, json: async () => validarDoble(JSON.parse(o.body)) };
     if ((o.method || "GET") === "POST") return { ok: false, status: 409, json: async () => ({ detail: "Inventario insuficiente. No se realizó el cobro." }) };
     return { ok: true, status: 200, json: async () => (${JSON.stringify(datos.catalogo)}) }; }; this.fetch = window.fetch;`, cj);
   cj.document.getElementById("input-recibido").value = "10000";
@@ -248,6 +276,7 @@ function contexto(pagina, respuestas) {
   res.alertaRechazo = cj.elementos["alerta-stock"].textContent;
   // Cobro exitoso -> vacía comanda y vuelve a cargar
   vm.runInContext(`window.fetch = async (u, o = {}) => { peticiones.push({ url: u.replace("http://127.0.0.1:8000", ""), metodo: o.method || "GET" });
+    if (u.endsWith("/validar-comanda")) return { ok: true, status: 200, json: async () => validarDoble(JSON.parse(o.body)) };
     if ((o.method || "GET") === "POST") return { ok: true, status: 201, json: async () => ({ id_venta: 9 }) };
     return { ok: true, status: 200, json: async () => (${JSON.stringify(datos.catalogo)}) }; }; this.fetch = window.fetch;`, cj);
   const antes2 = cj.peticiones.filter(p => p.url.endsWith("/productos-disponibles")).length;

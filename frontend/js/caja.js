@@ -10,7 +10,7 @@ const API_URL = `${API_BASE}/api/ventas`;
 const MENSAJE_SIN_MENU = "No se pudo cargar el menú; verifica que el sistema esté encendido.";
 
 let productos = [];
-let stockInsumos = {};    // { id_insumo: cantidad vigente } desde el backend
+let disponibilidad = {};  // { id_producto: unidades MÁS que caben } según POST /validar-comanda (backend)
 let menuCargado = false;  // false = el backend no respondió: no se puede cobrar
 let categoriaActual = "Bebidas calientes";
 let comanda = []; // [{ id_producto, nombre, precio, cantidad }]
@@ -27,14 +27,16 @@ async function cargarProductos() {
     if (!resp.ok) throw new Error("Backend no disponible");
     const data = await resp.json();
     productos = data.productos || [];
-    stockInsumos = data.stock_insumos || {};
+    // Con la comanda vacía, lo que cabe es max_porciones; si ya hay comanda, lo calcula el backend
+    disponibilidad = Object.fromEntries(productos.map(p => [p.id_producto, p.disponible ? (p.max_porciones || 0) : 0]));
     menuCargado = true;
   } catch (e) {
     productos = [];
-    stockInsumos = {};
+    disponibilidad = {};
     menuCargado = false;
   }
   actualizarEstadoMenu();
+  if (menuCargado && comanda.length) await validarComanda();
   renderizarProductos();
   renderizarComanda();
 }
@@ -55,42 +57,51 @@ function actualizarEstadoMenu() {
 }
 
 // ---------------------------------------------------------------
-// Disponibilidad en pantalla (RF 7.1). Es solo una ayuda: el backend
-// vuelve a validar el stock al cobrar dentro de la transacción (RF 7).
+// Disponibilidad en pantalla (RF 7.1). La calcula el backend con la comanda
+// completa (POST /api/ventas/validar-comanda): los productos comparten insumos,
+// así que si la leche alcanza para 10 y ya hay 6 lattes, solo caben 4 capuchinos.
+// Aquí solo se pinta; el cobro vuelve a validar todo dentro de la transacción (RF 7).
 // ---------------------------------------------------------------
 function buscarProducto(idProducto) {
   return productos.find(p => p.id_producto === idProducto) || null;
 }
 
-// Insumos que ya consume TODA la comanda: { id_insumo: cantidad }
-function consumoComanda() {
-  const consumo = {};
-  comanda.forEach(item => {
-    const prod = buscarProducto(item.id_producto);
-    ((prod && prod.receta) || []).forEach(r => {
-      consumo[r.id_insumo] = (consumo[r.id_insumo] || 0) + r.cantidad * item.cantidad;
-    });
-  });
-  return consumo;
+function detallesComanda() {
+  return comanda.map(item => ({ id_producto: item.id_producto, cantidad: item.cantidad }));
 }
 
-// Cuántas unidades MÁS de este producto caben con lo que ya lleva la comanda.
-// Los productos comparten insumos: si la leche alcanza para 10 y ya hay 6 lattes,
-// solo caben 4 capuchinos.
-function cuantosMasCaben(prod) {
-  if (!prod) return Infinity;
-  if (!prod.disponible) return 0;
-  if (!Array.isArray(prod.receta) || prod.receta.length === 0) return 0;
-  const consumo = consumoComanda();
-  let maximo = Infinity;
-  prod.receta.forEach(r => {
-    if (r.cantidad <= 0) return;
-    const restante = (stockInsumos[r.id_insumo] || 0) - (consumo[r.id_insumo] || 0);
-    // pequeño margen para errores de redondeo con decimales (0.1 + 0.2)
-    const caben = Math.floor(restante / r.cantidad + 1e-9);
-    maximo = Math.min(maximo, Math.max(caben, 0));
-  });
-  return maximo;
+let turnoValidacion = 0;
+async function validarComanda() {
+  const turno = ++turnoValidacion;
+  try {
+    const resp = await fetch(`${API_URL}/validar-comanda`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ detalles: detallesComanda() }),
+    });
+    if (!resp.ok) return null;
+    const data = await resp.json();
+    if (turno === turnoValidacion) {
+      disponibilidad = Object.fromEntries(Object.entries(data.productos || {}).map(([id, d]) => [Number(id), d.max_adicional]));
+    }
+    return data;
+  } catch (e) {
+    return null;   // sin respuesta se conserva lo último conocido; el cobro valida de nuevo
+  }
+}
+
+// Unidades MÁS de este producto que caben (dato del backend)
+function maximoAdicional(prod) {
+  if (!prod || !prod.disponible) return 0;
+  const valor = disponibilidad[prod.id_producto];
+  return typeof valor === "number" ? valor : 0;
+}
+
+// Las acciones sobre la comanda se encadenan: cada una espera la validación de la anterior
+let colaComanda = Promise.resolve();
+function enCola(accion) {
+  colaComanda = colaComanda.then(accion).catch(() => {});
+  return colaComanda;
 }
 
 // Avisos no bloqueantes (toast de menu.js): no hay que cerrarlos, así no suman toques (RF 16)
@@ -133,7 +144,7 @@ function renderizarProductos() {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "btn-producto";
-    const caben = cuantosMasCaben(prod);
+    const caben = maximoAdicional(prod);
     const agotado = caben <= 0;
     btn.disabled = agotado;
 
@@ -164,46 +175,46 @@ function escaparTexto(t) {
 }
 
 function agregarAComanda(producto) {
-  ocultarAlertaStock();
-  if (cuantosMasCaben(producto) < 1) {
-    mostrarAvisoStock(producto);
-    renderizarProductos();
-    return;
-  }
-  const existente = comanda.find(item => item.id_producto === producto.id_producto);
-
-  if (existente) {
-    existente.cantidad += 1;
-  } else {
-    comanda.push({
-      id_producto: producto.id_producto,
-      nombre: producto.nombre,
-      precio: producto.precio,
-      cantidad: 1
-    });
-  }
-  renderizarComanda();
+  return enCola(async () => {
+    ocultarAlertaStock();
+    if (maximoAdicional(producto) < 1) {
+      mostrarAvisoStock(producto);
+      renderizarProductos();
+      return;
+    }
+    const existente = comanda.find(item => item.id_producto === producto.id_producto);
+    if (existente) {
+      existente.cantidad += 1;
+    } else {
+      comanda.push({ id_producto: producto.id_producto, nombre: producto.nombre, precio: producto.precio, cantidad: 1 });
+    }
+    await validarComanda();
+    renderizarComanda();
+  });
 }
 
 function cambiarCantidad(idProducto, delta) {
-  ocultarAlertaStock();
-  const idx = comanda.findIndex(item => item.id_producto === idProducto);
-  if (idx === -1) return;
+  return enCola(async () => {
+    ocultarAlertaStock();
+    const idx = comanda.findIndex(item => item.id_producto === idProducto);
+    if (idx === -1) return;
 
-  if (delta > 0) {
-    const prod = buscarProducto(idProducto);
-    if (prod && cuantosMasCaben(prod) < delta) {
-      mostrarAvisoStock(prod);
-      renderizarComanda();
-      return;
+    if (delta > 0) {
+      const prod = buscarProducto(idProducto);
+      if (prod && maximoAdicional(prod) < delta) {
+        mostrarAvisoStock(prod);
+        renderizarComanda();
+        return;
+      }
     }
-  }
 
-  comanda[idx].cantidad += delta;
-  if (comanda[idx].cantidad <= 0) {
-    comanda.splice(idx, 1);
-  }
-  renderizarComanda();
+    comanda[idx].cantidad += delta;
+    if (comanda[idx].cantidad <= 0) {
+      comanda.splice(idx, 1);
+    }
+    await validarComanda();
+    renderizarComanda();
+  });
 }
 
 // 4. Actualizar tabla de comanda y total en tiempo real
@@ -230,7 +241,7 @@ function renderizarComanda() {
     const subtotal = item.precio * item.cantidad;
     total += subtotal;
 
-    const sinMas = cuantosMasCaben(buscarProducto(item.id_producto)) < 1;
+    const sinMas = maximoAdicional(buscarProducto(item.id_producto)) < 1;
     const tr = document.createElement("tr");
     tr.innerHTML = `
       <td><strong>${escaparTexto(item.nombre)}</strong></td>
@@ -260,22 +271,24 @@ function ocultarAlertaStock() {
   if (btn) btn.style.display = "none";
 }
 
-// RF 7: tras un rechazo por stock, reduce cada renglón al máximo que alcanza con el
-// inventario actual (en orden de captura) y quita los que ya no caben.
+// RF 7: tras un rechazo por stock, el backend devuelve la comanda reducida a lo que
+// alcanza con el inventario actual (en orden de captura); aquí solo se aplica.
 function ajustarComanda() {
-  const original = comanda;
-  comanda = [];
-  const cambios = [];
-  original.forEach(item => {
-    const prod = buscarProducto(item.id_producto);
-    const caben = prod ? Math.min(item.cantidad, cuantosMasCaben(prod)) : 0;
-    if (caben > 0) comanda.push({ ...item, cantidad: caben });
-    if (caben < item.cantidad) cambios.push(caben > 0 ? `${item.nombre}: ${item.cantidad} → ${caben}` : `${item.nombre}: se quitó`);
+  return enCola(async () => {
+    const data = await validarComanda();
+    if (!data) {
+      avisar("No se pudo consultar el inventario; intenta de nuevo.", "error");
+      return;
+    }
+    const porId = Object.fromEntries(comanda.map(item => [item.id_producto, item]));
+    comanda = (data.ajustada || []).map(r => ({ ...porId[r.id_producto], cantidad: r.cantidad }));
+    await validarComanda();
+    ocultarAlertaStock();
+    renderizarComanda();
+    const cambios = (data.cambios || []).map(c => c.despues > 0 ? `${c.nombre}: ${c.antes} → ${c.despues}` : `${c.nombre}: se quitó`);
+    avisar(cambios.length ? `Comanda ajustada a lo disponible (${cambios.join(", ")}).` : "La comanda ya cabe en el inventario actual.",
+           cambios.length ? "aviso" : "ok");
   });
-  ocultarAlertaStock();
-  renderizarComanda();
-  avisar(cambios.length ? `Comanda ajustada a lo disponible (${cambios.join(", ")}).` : "La comanda ya cabe en el inventario actual.",
-         cambios.length ? "aviso" : "ok");
 }
 
 // 5. Configurar eventos de categorías, cancelar (M1) y cobro (M3)

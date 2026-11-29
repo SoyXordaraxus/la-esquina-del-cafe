@@ -119,6 +119,9 @@ cad_js = (RAIZ / "frontend" / "js" / "caducidades.js").read_text(encoding="utf-8
 ok("costo_unitario" not in mermas_js and not re.search(r">\s*100\b", mermas_js) and "/mermas/previsualizar" in mermas_js,
    "mermas.js no calcula el costo ni compara contra $100: usa /mermas/previsualizar")
 ok("dias_restantes" not in cad_js and "nivel_alerta" in cad_js, "caducidades.js pinta nivel_alerta (no calcula días)")
+caja_js = (RAIZ / "frontend" / "js" / "caja.js").read_text(encoding="utf-8")
+ok(not any(f in caja_js for f in ("stockInsumos", "consumoComanda", "cuantosMasCaben", "stock_insumos", ".receta"))
+   and "/validar-comanda" in caja_js, "caja.js ya no calcula el stock: usa POST /api/ventas/validar-comanda")
 
 print("== Capas: rutas por módulo y controladores delgados")
 rutas = RAIZ / "backend" / "routes"

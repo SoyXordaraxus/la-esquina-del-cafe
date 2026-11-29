@@ -4,6 +4,7 @@ routes/ventas.py  —  Endpoints de Caja y Cobro (Francisco)
 Capa de API/Controladores. Solo recibe, valida el formato y llama al servicio.
 
   GET  /api/ventas/productos-disponibles   -> catálogo para la pantalla Caja
+  POST /api/ventas/validar-comanda         -> cuántas unidades más caben por producto y comanda ajustada
   POST /api/ventas/cobrar                  -> registra la venta (ACID + PEPS)
   GET  /api/ventas/motivos-cancelacion     -> catálogo de motivos (RF 18)
   GET  /api/ventas/historial               -> lista de ventas (para ventas.html)
@@ -55,6 +56,7 @@ from services.venta_service import (
     obtener_venta,
     registrar_venta,
     resumen_ventas,
+    validar_comanda,
 )
 from services.tiempo import hoy_local
 
@@ -102,6 +104,19 @@ def productos_disponibles(db: Session = Depends(get_db)):
     'disponible', 'max_porciones' y su 'receta' [{id_insumo, cantidad}] (RF 7.1).
     """
     return listar_productos_disponibles(db)
+
+
+class ComandaEntrada(BaseModel):
+    detalles: List[DetalleCobro] = Field(default_factory=list)
+
+
+@router.post("/validar-comanda", dependencies=[Depends(usuario_actual)])
+def validar(datos: ComandaEntrada, db: Session = Depends(get_db)):
+    """
+    {"productos": {id: {max_adicional, disponible}}, "comanda_valida", "ajustada", "cambios"}.
+    La usa caja.js al agregar/quitar productos y en «Ajustar comanda» (RF 7, RF 7.1).
+    """
+    return validar_comanda(db, [d.model_dump() for d in datos.detalles])
 
 
 @router.post("/cobrar", status_code=201)

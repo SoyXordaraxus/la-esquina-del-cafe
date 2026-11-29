@@ -101,6 +101,15 @@ ok(despues["lotes"] == antes["lotes"], "ningún lote cambió (ni leche ni café)
 ok(despues["peps"] == antes["peps"] and despues["movs"] == antes["movs"], "no se escribió en detalle_consumo_peps ni en movimientos")
 ok(despues["bitacora_ventas"] == antes["bitacora_ventas"], "no se registró ninguna venta en la bitácora")
 
+print("== «Ajustar comanda»: el backend calcula la comanda ajustada (validar-comanda)")
+r = c.post("/api/ventas/validar-comanda", headers=K, json={"detalles": [{"id_producto": PROD["Capuchino"], "cantidad": 1},
+                                                                        {"id_producto": PROD["Latte"], "cantidad": 1}]})
+v = r.json()
+ok(r.status_code == 200 and not v["comanda_valida"] and v["ajustada"] == [{"id_producto": PROD["Capuchino"], "cantidad": 1}]
+   and v["cambios"] == [{"id_producto": PROD["Latte"], "nombre": "Latte", "antes": 1, "despues": 0}],
+   f"con 300 ml cabe el capuchino y el latte se quita: {v['ajustada']} {v['cambios']}")
+ok(foto()["lotes"] == despues["lotes"], "validar la comanda no cambia ningún lote")
+
 print("== Concurrencia: cobros simultáneos que juntos exceden el stock")
 for ronda, (ml, hilos, esperados) in enumerate(((300, 2, 1), (300, 4, 1), (700, 6, 3)), start=1):
     dejar_leche(ml)
@@ -142,6 +151,7 @@ SCRIPT = r"""
 const fs = require("fs"), vm = require("vm");
 const [argDatos, raiz] = process.argv.slice(-2);
 const datos = JSON.parse(argDatos);
+const { validarDoble } = require(raiz + "/backend/pruebas/datos/doble_validar_comanda.js");
 function crearEl(id) {
   return { id, _html: "", get innerHTML() { return this._html; }, set innerHTML(v) { this._html = v; this.children = []; },
     textContent: "", value: "", style: {}, disabled: false, children: [], dataset: {}, oyentes: {},
@@ -158,6 +168,7 @@ const ctx = { console, Intl, Date, URLSearchParams, setTimeout() {}, setInterval
 let catalogo = datos.catalogo;
 ctx.window = { location: { protocol: "http:", hostname: "127.0.0.1", port: "8000", origin: "http://127.0.0.1:8000", pathname: "/caja.html", search: "", replace() {} },
   fetch: async (u, o = {}) => {
+    if (u.endsWith("/validar-comanda")) return { ok: true, status: 200, json: async () => validarDoble(catalogo, JSON.parse(o.body)) };
     if ((o.method || "GET") === "POST") { catalogo = datos.tras; return { ok: false, status: 409, json: async () => datos.respuesta409 }; }
     return { ok: true, status: 200, json: async () => catalogo };
   }, addEventListener() {} };
@@ -171,7 +182,7 @@ vm.runInContext(fs.readFileSync(raiz + "/frontend/js/caja.js", "utf8"), ctx);
 (async () => {
   await vm.runInContext("cargarProductos()", ctx);
   vm.runInContext("configurarEventos()", ctx);
-  vm.runInContext("agregarAComanda(buscarProducto(2)); agregarAComanda(buscarProducto(3));", ctx);
+  await vm.runInContext("agregarAComanda(buscarProducto(2)); agregarAComanda(buscarProducto(3));", ctx);
   const res = { antes: vm.runInContext("JSON.stringify(comanda)", ctx) };
   await vm.runInContext("procesarVenta({ formaPago: 'Efectivo', monto: 100 })", ctx);
   res.despues = vm.runInContext("JSON.stringify(comanda)", ctx);

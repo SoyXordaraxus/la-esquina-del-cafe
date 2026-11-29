@@ -180,6 +180,73 @@ def listar_productos_disponibles(db: Session) -> dict:
     }
 
 
+def validar_comanda(db: Session, items: list) -> dict:
+    """
+    RF 7 / RF 7.1 en el backend: con la comanda actual, cuántas unidades MÁS caben de cada
+    producto (los productos comparten insumos) y la comanda ajustada a lo disponible
+    (cada renglón, en orden de captura, se reduce al máximo que alcanza; los que no caben
+    se quitan). caja.js solo pinta esta respuesta; el cobro vuelve a validar todo.
+    """
+    hoy = hoy_local()
+    productos = {
+        p.id_producto: p
+        for p in db.scalars(select(Producto).where(func.lower(Producto.estado) == "activo"))
+    }
+    recetas = defaultdict(list)
+    for id_producto, id_insumo, cantidad_necesaria in db.execute(
+        select(Receta.id_producto, Receta.id_insumo, Receta.cantidad_necesaria)
+    ).all():
+        recetas[id_producto].append((id_insumo, _dec(cantidad_necesaria)))
+    stock = _stock_vigente_por_insumo(db, hoy)
+
+    pedido = []   # [(id_producto, cantidad)] en orden, sin repetir producto
+    vistos = {}
+    for item in items or []:
+        id_producto, cantidad = int(item["id_producto"]), int(item["cantidad"])
+        if cantidad <= 0:
+            continue
+        if id_producto in vistos:
+            pedido[vistos[id_producto]] = (id_producto, pedido[vistos[id_producto]][1] + cantidad)
+        else:
+            vistos[id_producto] = len(pedido)
+            pedido.append((id_producto, cantidad))
+
+    def restante(consumo):
+        return {i: stock.get(i, Decimal("0")) - consumo.get(i, Decimal("0")) for i in set(stock) | set(consumo)}
+
+    # Comanda ajustada a lo disponible, en orden de captura
+    consumo = defaultdict(Decimal)
+    ajustada, cambios = [], []
+    for id_producto, cantidad in pedido:
+        producto = productos.get(id_producto)
+        caben = min(cantidad, _max_porciones(recetas.get(id_producto, []), restante(consumo))) if producto else 0
+        if caben > 0:
+            ajustada.append({"id_producto": id_producto, "cantidad": caben})
+            for id_insumo, cant in recetas[id_producto]:
+                consumo[id_insumo] += cant * caben
+        if caben < cantidad:
+            cambios.append({"id_producto": id_producto, "nombre": producto.nombre if producto else f"Producto #{id_producto}",
+                            "antes": cantidad, "despues": caben})
+
+    # Cuántas más caben de cada producto con lo que ya lleva la comanda completa
+    consumo_total = defaultdict(Decimal)
+    for id_producto, cantidad in pedido:
+        for id_insumo, cant in recetas.get(id_producto, []):
+            consumo_total[id_insumo] += cant * cantidad
+    sobra = restante(consumo_total)
+    disponibilidad = {}
+    for id_producto in productos:
+        maximo = max(_max_porciones(recetas.get(id_producto, []), sobra), 0)
+        disponibilidad[str(id_producto)] = {"max_adicional": maximo, "disponible": maximo > 0}
+
+    return {
+        "productos": disponibilidad,
+        "comanda_valida": not cambios,
+        "ajustada": ajustada,
+        "cambios": cambios,
+    }
+
+
 def registrar_venta(db: Session, id_usuario: int, forma_pago: str, monto_recibido, items: list) -> dict:
     forma = _normalizar_forma_pago(forma_pago)
 
