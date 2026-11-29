@@ -106,7 +106,7 @@ ok(otro_token.status_code == 403, "cuenta desactivada no inicia sesión")
 print("== Recuperar contraseña con Código Maestro (público, sin token)")
 from database import SessionLocal  # noqa: E402
 from models import Usuario  # noqa: E402
-from routes.auth_tableros import CODIGO_MAESTRO_RECUPERACION  # noqa: E402
+from services.usuario_service import CODIGO_MAESTRO_RECUPERACION  # noqa: E402
 from services.contrasenas import es_hash, verificar  # noqa: E402
 
 ok(CODIGO_MAESTRO_RECUPERACION == os.getenv("CODIGO_MAESTRO", "CAFE-MAESTRO-2026"), "código maestro sale de CODIGO_MAESTRO (por defecto CAFE-MAESTRO-2026)")

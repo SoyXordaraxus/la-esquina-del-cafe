@@ -8,7 +8,7 @@ from fastapi.staticfiles import StaticFiles
 from database import SessionLocal, engine
 from migraciones import aplicar_migraciones
 from services.errores import ErrorNegocio
-from routes import auth_tableros, ventas, recepcion, caducidades, mermas, catalogos, reportes_admin
+from routes import auth_tableros, ventas, recepcion, caducidades, mermas, catalogos, usuarios, reportes_admin
 from services import respaldos
 
 logging.basicConfig(level=logging.WARNING, format="%(levelname)s:     %(name)s - %(message)s")
@@ -49,6 +49,7 @@ app.include_router(recepcion.router)
 app.include_router(caducidades.router)
 app.include_router(mermas.router)
 app.include_router(catalogos.router)
+app.include_router(usuarios.router)
 app.include_router(reportes_admin.router)
 
 

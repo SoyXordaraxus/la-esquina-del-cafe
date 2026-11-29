@@ -8,7 +8,7 @@ from sqlalchemy import func
 
 from database import get_db
 from models import Usuario, Insumo, LoteInsumo, Venta, Merma
-from services.bitacora import registrar_bitacora
+from services import usuario_service
 from services.contrasenas import MENSAJE_POLITICA, cumple_politica, hashear, necesita_rehash, verificar
 from services.sesion import crear_token, requiere_admin, rol_normalizado
 from services.estados import LOTE_CADUCADO
@@ -18,8 +18,6 @@ from services.venta_service import total_neto
 
 router = APIRouter(prefix="/api", tags=["Auth y Tableros"])
 
-# Código maestro del establecimiento para recuperar contraseñas sin correo (variable CODIGO_MAESTRO)
-CODIGO_MAESTRO_RECUPERACION = os.getenv("CODIGO_MAESTRO", "CAFE-MAESTRO-2026")
 
 
 class LoginSchema(BaseModel):
@@ -38,89 +36,13 @@ class RecuperarContrasenaSchema(BaseModel):
 # ==========================================
 @router.post("/auth/login")
 def iniciar_sesion(datos: LoginSchema, db: Session = Depends(get_db)):
-    user_input = (datos.usuario or "").strip()
-    pass_input = (datos.contrasena or "").strip()
-
-    if not user_input or len(pass_input) < 8:
-        raise HTTPException(status_code=400, detail="Usuario requerido y contraseña de al menos 8 caracteres.")
-
-    usuario = (
-        db.query(Usuario)
-        .filter(
-            (func.lower(Usuario.nombre_usuario) == user_input.lower()) |
-            (func.lower(Usuario.correo) == user_input.lower())
-        )
-        .first()
-    )
-
-    if not usuario or not verificar(pass_input, usuario.contrasena):
-        raise HTTPException(status_code=401, detail="Usuario o contraseña incorrectos.")
-
-    if (usuario.estado or "").lower() != "activo":
-        raise HTTPException(status_code=403, detail="Esta cuenta está desactivada. Contacta al Administrador.")
-
-    # Normalizar rol para el contrato del frontend ("Administrador" | "Cajero")
-    rol_norm = rol_normalizado(usuario.rol)
-
-    # Migra contraseñas antiguas en texto plano (o con menos iteraciones) al hash actual
-    if necesita_rehash(usuario.contrasena):
-        usuario.contrasena = hashear(pass_input)
-
-    registrar_bitacora(db, usuario.id_usuario, "SESION_INICIADA", f"Inicio de sesión correcto · Rol: {rol_norm}")
-    db.commit()
-
-    return {
-        "id_usuario": usuario.id_usuario,
-        "nombre_usuario": usuario.nombre_usuario,
-        "nombre": usuario.nombre_usuario,   # lo usa menu.js para el avatar
-        "correo": usuario.correo,
-        "rol": rol_norm,
-        "token": crear_token(usuario),
-        "zona_horaria": NOMBRE_ZONA,        # config.js la usa para mostrar fechas
-    }
+    return usuario_service.iniciar_sesion(db, datos.usuario, datos.contrasena)
 
 
-# Público (sin token), igual que el login. El 403 por código incorrecto no es "sesión
-# vencida": config.js solo cierra sesión con 401 y además excluye esta ruta.
+# Público (sin token), igual que el login.
 @router.post("/auth/recuperar")
 def recuperar_contrasena(datos: RecuperarContrasenaSchema, db: Session = Depends(get_db)):
-    codigo = (datos.codigo_maestro or "").strip().encode("utf-8")
-    if not hmac.compare_digest(codigo, CODIGO_MAESTRO_RECUPERACION.encode("utf-8")):
-        raise HTTPException(status_code=403, detail="El Código Maestro de recuperación es incorrecto.")
-
-    user_input = (datos.usuario or "").strip()
-    nueva_pass = datos.nueva_contrasena or ""   # sin strip: los espacios no cumplen la política (RF 1.1)
-
-    if not user_input:
-        raise HTTPException(status_code=400, detail="Escribe tu usuario o correo.")
-    if not cumple_politica(nueva_pass):
-        raise HTTPException(status_code=400, detail=MENSAJE_POLITICA)
-
-    usuario = (
-        db.query(Usuario)
-        .filter(
-            (func.lower(Usuario.nombre_usuario) == user_input.lower()) |
-            (func.lower(Usuario.correo) == user_input.lower())
-        )
-        .first()
-    )
-
-    if not usuario:
-        raise HTTPException(status_code=404, detail="No se encontró ningún usuario o correo registrado con ese dato.")
-
-    if (usuario.estado or "").lower() != "activo":
-        raise HTTPException(status_code=403, detail="Esta cuenta está desactivada. Contacta al Administrador.")
-
-    usuario.contrasena = hashear(nueva_pass)
-    registrar_bitacora(
-        db,
-        usuario.id_usuario,
-        "RECUPERACION_CONTRASENA",
-        f"Restablecimiento local de contraseña mediante Código Maestro para '{usuario.nombre_usuario}'."
-    )
-    db.commit()
-
-    return {"mensaje": f"Contraseña actualizada correctamente para {usuario.nombre_usuario}. Ya puedes iniciar sesión."}
+    return usuario_service.recuperar_contrasena(db, datos.usuario, datos.codigo_maestro, datos.nueva_contrasena)
 
 
 # ==========================================
