@@ -201,6 +201,12 @@ def _paso_costo_unitario_precision(conn: Connection, ctx: Contexto) -> None:
         ctx.aplicados.append("lote_insumo.costo_unitario: ahora DECIMAL(12,4)")
 
 
+def _paso_version_sesion(conn: Connection, ctx: Contexto) -> None:
+    """usuario.version_sesion: cerrar sesión o cambiar la contraseña invalida los tokens anteriores."""
+    _agregar_columna(conn, ctx, "usuario", "version_sesion",
+                     {"mysql": "INT NOT NULL DEFAULT 0", "sqlite": "INTEGER NOT NULL DEFAULT 0"})
+
+
 MENSAJE_BITACORA = "La bitácora es de solo lectura"
 TRIGGERS_BITACORA = {
     "trg_bitacora_no_update": "UPDATE",
@@ -246,6 +252,7 @@ PASOS: List[Callable[[Connection, Contexto], None]] = [
     _paso_devoluciones_y_corte,
     _paso_correo_opcional,
     _paso_costo_unitario_precision,
+    _paso_version_sesion,
 ]
 
 

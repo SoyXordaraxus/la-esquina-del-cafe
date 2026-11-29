@@ -8,7 +8,8 @@ CREATE TABLE usuario (
     contrasena VARCHAR(100) NOT NULL,
     rol VARCHAR(30) NOT NULL, -- 'Administrador' | 'Cajero'
     estado VARCHAR(20) DEFAULT 'Activo',
-    fecha_registro TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    fecha_registro TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    version_sesion INT NOT NULL DEFAULT 0          -- sube al cerrar sesión o cambiar la contraseña
 ) ENGINE=InnoDB;
 
 CREATE TABLE proveedor (
