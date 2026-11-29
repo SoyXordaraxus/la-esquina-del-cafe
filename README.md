@@ -427,10 +427,13 @@ unos minutos.» aunque luego se escriba la contraseña correcta, hasta que pasen
 el primero de esos intentos. Un login correcto o una recuperación con código maestro reinician el
 conteo. El conteo vive en la memoria del servidor: reiniciarlo lo borra. El login nunca revela
 qué falló (usuario inexistente, contraseña incorrecta o demasiado corta dan el mismo mensaje).
+«Olvidé mi contraseña» tiene el mismo límite (5 intentos fallidos por cuenta en 15 minutos, 429
+con el mismo mensaje) con un conteo **aparte**: bloquear la recuperación no bloquea el login ni
+al revés.
 
 **Bitácora de seguridad.** Además de `SESION_INICIADA`: `SESION_FALLIDA` (cada intento fallido,
-con el número de intento), `SESION_BLOQUEADA`, `SESION_CERRADA`, `RECUPERACION_CONTRASENA` y
-`RECUPERACION_FALLIDA` (con el motivo). Nunca se guardan la contraseña ni el código intentados. La
+con el número de intento), `SESION_BLOQUEADA`, `SESION_CERRADA`, `RECUPERACION_CONTRASENA`,
+`RECUPERACION_FALLIDA` (con el motivo y el número de intento) y `RECUPERACION_BLOQUEADA`. Nunca se guardan la contraseña ni el código intentados. La
 bitácora exige un usuario: si el intento es con un usuario que no existe, se anota en el primer
 Administrador y el detalle dice «cuenta inexistente '…'».
 
@@ -571,6 +574,7 @@ se prueban con Node si está instalado (si no, esas comprobaciones se omiten).
 | `prueba_dialogos_insumos.py` | Insumo usado en productos activos: Eliminar y Desactivar solo informan y listan los productos (sin ofrecer Desactivar); «Esta acción no se puede deshacer» solo en acciones irreversibles (diálogo real de `menu.js`). |
 | `prueba_errores_sesion.py` | Mensajes de error y cierre de sesión. |
 | `prueba_intentos_login.py` | 5 intentos fallidos por cuenta en 15 min → 429 «Demasiados intentos, espera unos minutos.»; vence a los 15 min; bitácora `SESION_FALLIDA` / `SESION_BLOQUEADA`. |
+| `prueba_intentos_recuperacion.py` | «Olvidé mi contraseña»: 5 fallos por cuenta en 15 min → 429 y `RECUPERACION_BLOQUEADA`; conteo independiente del login; vence a los 15 min. |
 | `prueba_inventario_vigente.py` | Inventario, Caducidades, Panel y Caja muestran la misma existencia vigente tras cada movimiento; semáforo en tiempo real (RF 8, 10). |
 | `prueba_limites.py` | Máximos de monto recibido, cantidades de recepción, precio, costo, factor, mínimo, receta, cantidad y total de venta, efectivo del corte y costos calculados (400 legible, NaN/Infinity incluidos, nunca 500; corrida también contra MySQL estricto). |
 | `prueba_login_contrasena_corta.py` | Contraseña corta en el login = contraseña incorrecta, sin mencionar la regla de 8 caracteres (CP-INT-05). |

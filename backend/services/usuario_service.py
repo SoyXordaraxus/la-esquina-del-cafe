@@ -289,10 +289,16 @@ def recuperar_contrasena(db: Session, usuario: str, codigo_maestro: str, nueva_c
     El 403 por código incorrecto no es "sesión vencida" (config.js solo cierra sesión con 401).
     Cada intento queda en la bitácora: RECUPERACION_CONTRASENA si se cambió y
     RECUPERACION_FALLIDA con el motivo si no (nunca se anota el código ni la contraseña).
+    Límite: 5 fallos por cuenta en 15 min -> 429 y RECUPERACION_BLOQUEADA (conteo "rec:",
+    independiente del de inicio de sesión).
     """
     user_input = (usuario or "").strip()
     encontrado = _buscar_por_usuario_o_correo(db, user_input) if user_input else None
     cuenta = f"'{encontrado.nombre_usuario}'" if encontrado else f"inexistente '{user_input[:60]}'"
+    # Mismo límite que el login (5 fallos en 15 min) con un conteo aparte: "rec:" no se mezcla con "id:"/"txt:"
+    clave = f"rec:id:{encontrado.id_usuario}" if encontrado else f"rec:txt:{user_input.lower()}"
+    if intentos_login.esta_bloqueado(clave):
+        raise DemasiadosIntentos(intentos_login.MENSAJE_BLOQUEO)
     try:
         codigo = (codigo_maestro or "").strip().encode("utf-8")
         if not hmac.compare_digest(codigo, CODIGO_MAESTRO_RECUPERACION.encode("utf-8")):
@@ -308,13 +314,20 @@ def recuperar_contrasena(db: Session, usuario: str, codigo_maestro: str, nueva_c
         if (encontrado.estado or "").lower() != "activo":
             raise NoAutorizado("Esta cuenta está desactivada. Contacta al Administrador.")
     except ErrorNegocio as error:
+        fallos = intentos_login.registrar_fallo(clave)
         _registrar_intento_fallido(db, encontrado, "RECUPERACION_FALLIDA",
-                                   f"Intento de recuperación de contraseña rechazado para la cuenta {cuenta}: {error.mensaje}")
+                                   f"Intento de recuperación de contraseña rechazado para la cuenta {cuenta} "
+                                   f"(intento {fallos} de {intentos_login.MAX_INTENTOS}): {error.mensaje}")
+        if fallos >= intentos_login.MAX_INTENTOS:
+            _registrar_intento_fallido(db, encontrado, "RECUPERACION_BLOQUEADA",
+                                       f"Recuperación de contraseña bloqueada 15 min para la cuenta {cuenta} "
+                                       f"por {fallos} intentos fallidos")
         raise
 
     encontrado.contrasena = hashear(nueva_pass)
     invalidar_sesiones(encontrado)   # quien tuviera una sesión abierta con la contraseña anterior la pierde
     intentos_login.limpiar(f"id:{encontrado.id_usuario}")   # con la contraseña nueva ya puede entrar
+    intentos_login.limpiar(clave)
     registrar_bitacora(db, encontrado.id_usuario, "RECUPERACION_CONTRASENA",
                        f"Restablecimiento local de contraseña mediante Código Maestro para '{encontrado.nombre_usuario}'.")
     db.commit()
