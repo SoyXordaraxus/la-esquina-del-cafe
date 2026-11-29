@@ -162,9 +162,14 @@ function insertarModalConfirmacion() {
 
 // Diálogo único de confirmación Sí/No (RF 14) para eliminar, cancelar, devolver y desactivar.
 // soloInformar: muestra solo el botón de cerrar (p. ej. "no se puede eliminar y ya está inactivo").
+// irreversible: solo las acciones que de verdad no se pueden deshacer (eliminar, cancelar venta,
+// devolución, cerrar corte, registrar merma) muestran "Esta acción no se puede deshacer".
+// Desactivar NO es irreversible (se puede volver a activar): nunca lleva esa nota.
+const NOTA_IRREVERSIBLE = "Esta acción no se puede deshacer";
 function mostrarConfirmacion({ titulo = "Confirmar acción", mensaje = "¿Está seguro?", textoConfirmar = "Sí, confirmar",
-                               textoCancelar = "No", nota = "Esta acción no se puede deshacer", soloInformar = false,
+                               textoCancelar = "No", nota = "", irreversible = false, soloInformar = false,
                                onConfirmar = null } = {}) {
+  if (irreversible && !nota) nota = NOTA_IRREVERSIBLE;
   insertarModalConfirmacion();
   document.getElementById("m1-titulo").textContent = titulo;
   document.getElementById("m1-mensaje").textContent = mensaje;

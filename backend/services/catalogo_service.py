@@ -74,8 +74,16 @@ def describir_historial(h: dict) -> str:
     return ", ".join(partes)
 
 
-def mensaje_no_eliminar_insumo(h: dict, activo: bool) -> str:
+def mensaje_productos_activos(productos: List[str]) -> str:
+    """El insumo está en recetas de productos activos: no se puede eliminar ni desactivar."""
+    return (f"Este insumo se usa en {_plural(len(productos), 'producto activo', 'productos activos')}: {_lista(productos)}. "
+            "Primero desactiva esos productos o cambia sus recetas; mientras tanto no se puede eliminar ni desactivar.")
+
+
+def mensaje_no_eliminar_insumo(h: dict, activo: bool, productos_activos: Optional[List[str]] = None) -> str:
     """RF 14: por qué no se puede eliminar y qué hacer en su lugar (lo muestra el diálogo Sí/No)."""
+    if productos_activos:
+        return mensaje_productos_activos(productos_activos)
     otros = dict(h, recetas=0)
     historial = describir_historial(otros)
     if h["recetas"]:
@@ -107,6 +115,7 @@ def listar_insumos(db: Session, incluir_inactivos: bool = True):
     for i in insumos:
         historial = historial_insumo(db, i.id_insumo)
         con_historial = any(historial.values())
+        productos = productos_activos_con_insumo(db, i.id_insumo)
         resultado.append({
             "id_insumo": i.id_insumo,
             "nombre": i.nombre,
@@ -119,11 +128,15 @@ def listar_insumos(db: Session, incluir_inactivos: bool = True):
             "estado": i.estado or "Activo",
             "en_uso": con_historial,
             "puede_eliminar": not con_historial,
+            # Desactivar también está bloqueado mientras lo usen productos activos
+            "puede_desactivar": es_activo(i.estado) and not productos,
             "motivo_no_eliminar": (
-                f"Tiene historial ({describir_historial(historial)}): usa Desactivar" if con_historial else ""
+                (f"Se usa en productos activos ({_lista(productos)}): desactívalos o cambia sus recetas primero"
+                 if productos else f"Tiene historial ({describir_historial(historial)}): usa Desactivar")
+                if con_historial else ""
             ),
-            "mensaje_no_eliminar": mensaje_no_eliminar_insumo(historial, es_activo(i.estado)) if con_historial else "",
-            "usado_en_productos_activos": productos_activos_con_insumo(db, i.id_insumo),
+            "mensaje_no_eliminar": mensaje_no_eliminar_insumo(historial, es_activo(i.estado), productos) if con_historial else "",
+            "usado_en_productos_activos": productos,
         })
     return {"insumos": resultado}
 
@@ -233,6 +246,9 @@ def eliminar_insumo(id_insumo: int, db: Session, admin: Usuario):
         raise NoEncontrado("Insumo no encontrado.")
 
     historial = historial_insumo(db, id_insumo)
+    productos = productos_activos_con_insumo(db, id_insumo)
+    if productos:
+        raise Conflicto(f"No se puede eliminar «{insumo.nombre}». {mensaje_productos_activos(productos)}")
     if any(historial.values()):
         raise Conflicto(f"No se puede eliminar «{insumo.nombre}» porque tiene historial ({describir_historial(historial)}). "
                    "Usa Desactivar para ocultarlo sin perder sus registros.")

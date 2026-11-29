@@ -76,11 +76,13 @@ A = {"Authorization": f"Bearer {c.post('/api/auth/login', json={'usuario': 'admi
 insumos = {i["nombre"]: i for i in c.get("/api/catalogos/insumos", headers=A).json()["insumos"]}
 productos = {p["nombre"]: p for p in c.get("/api/catalogos/productos", headers=A).json()["productos"]}
 leche, panque = insumos["Leche entera"], productos["Panqué de mantequilla"]
-ok(leche["mensaje_no_eliminar"].startswith("Este insumo se usa en 3 recetas y tiene historial") and leche["mensaje_no_eliminar"].endswith("puedes desactivarlo."),
-   f"insumo: «{leche['mensaje_no_eliminar']}»")
+ok(leche["mensaje_no_eliminar"].startswith("Este insumo se usa en 3 productos activos: Capuchino, Frappé, Latte. Primero desactiva"),
+   f"insumo de productos activos: «{leche['mensaje_no_eliminar']}»")
+ok(insumos["Arroz a granel"]["mensaje_no_eliminar"].endswith("puedes desactivarlo."),
+   f"insumo con historial sin productos activos: «{insumos['Arroz a granel']['mensaje_no_eliminar']}»")
 ok(panque["mensaje_no_eliminar"] == "Este producto tiene historial (3 ventas); puedes desactivarlo para quitarlo de Caja.",
    f"producto: «{panque['mensaje_no_eliminar']}»")
-r = c.delete(f"/api/catalogos/insumos/{leche['id_insumo']}", headers=A)
+r = c.delete(f"/api/catalogos/insumos/{insumos['Arroz a granel']['id_insumo']}", headers=A)
 ok(r.status_code == 409 and "Desactivar" in r.json()["detail"], "el backend también rechaza el DELETE con historial (409 que sugiere Desactivar)")
 rutas = c.get("/openapi.json", headers=A).json()["paths"]
 ok(not any("delete" in metodos for ruta, metodos in rutas.items() if ruta.startswith("/api/admin/usuarios")),

@@ -236,6 +236,7 @@ function pedirConfirmacion() {
     titulo: "Cancelar venta",
     mensaje: `¿Está seguro de que desea cancelar la venta #${ventaPorCancelar.id_venta} por ${dinero(ventaPorCancelar.total)}? Motivo: ${motivo}.`,
     textoConfirmar: "Sí, cancelar venta",
+    irreversible: true,
     onConfirmar: () => enviarCancelacion(motivo),
   });
 }
@@ -334,6 +335,7 @@ function pedirConfirmacionDevolucion() {
     titulo: "Devolver productos",
     mensaje: `¿Confirmas la devolución de ${lista} (${dinero(monto)}) de la venta #${ventaPorDevolver.id_venta}? Motivo: ${motivo}.`,
     textoConfirmar: "Sí, devolver",
+    irreversible: true,
     onConfirmar: () => enviarDevolucion(motivo, renglones),
   });
 }
@@ -419,6 +421,7 @@ function pedirConfirmacionCorte() {
     mensaje: `¿Cerrar el corte del ${d}/${m}/${y}? Esperado ${dinero(corteActual.efectivo_esperado)}, contado ${dinero(fisico)}, ` +
              `diferencia ${dif < 0 ? "-" : ""}${dinero(Math.abs(dif))}. Después ya no se puede modificar.`,
     textoConfirmar: "Sí, cerrar corte",
+    irreversible: true,
     onConfirmar: () => enviarCorte(fisico),
   });
 }

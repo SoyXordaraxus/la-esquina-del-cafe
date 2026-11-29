@@ -507,6 +507,7 @@ se prueban con Node si está instalado (si no, esas comprobaciones se omiten).
 | `prueba_contrasenas.py` | Contraseña solo con letras y números, mínimo 8, en alta, edición y recuperación (RF 1.1). |
 | `prueba_costo_lote.py` | Convención única del costo de lote: por unidad de compra (factura), costo base = costo ÷ factor en mermas, PEPS y reportes; leche $22/L, merma de 5 L = $110 pide autorización; `DECIMAL(12,4)`. |
 | `prueba_devolucion_parcial.py` | Devolución de productos específicos (con lote caducado a merma), cancelación posterior, tarjetas del historial y corte de caja por el Cajero (RF 9). |
+| `prueba_dialogos_insumos.py` | Insumo usado en productos activos: Eliminar y Desactivar solo informan y listan los productos (sin ofrecer Desactivar); «Esta acción no se puede deshacer» solo en acciones irreversibles (diálogo real de `menu.js`). |
 | `prueba_errores_sesion.py` | Mensajes de error y cierre de sesión. |
 | `prueba_inventario_vigente.py` | Inventario, Caducidades, Panel y Caja muestran la misma existencia vigente tras cada movimiento; semáforo en tiempo real (RF 8, 10). |
 | `prueba_lote.py` | Campo Lote en Recepción: obligatorio, formato, único por insumo y visible en todas las pantallas y reportes (RF 4). |

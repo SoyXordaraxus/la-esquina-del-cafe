@@ -131,6 +131,7 @@ function confirmarDesactivarProducto(id) {
     titulo: `¿Desactivar «${prod.nombre}»?`,
     mensaje: "Dejará de aparecer en Caja; sus ventas y reportes se conservan. ¿Deseas continuar?",
     textoConfirmar: "Sí, desactivar",
+    nota: "Puedes volver a activarlo cuando quieras.",
     onConfirmar: () => cambiarEstadoProducto(id, "inactivo"),
   });
 }
@@ -160,6 +161,7 @@ function confirmarEliminarProducto(id) {
     titulo: `¿Eliminar «${prod.nombre}»?`,
     mensaje: "Nunca se ha vendido, así que se borrará del catálogo junto con su receta de forma permanente. ¿Deseas continuar?",
     textoConfirmar: "Sí, eliminar producto",
+    irreversible: true,
     onConfirmar: () => enviarAccionProducto(`${API_CATALOGOS}/productos/${id}`, { method: "DELETE" }, "No se pudo eliminar el producto."),
   });
 }

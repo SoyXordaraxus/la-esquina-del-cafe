@@ -68,11 +68,19 @@ FRAPPE = prods["Frappé"]
 
 # ------------------------------------------------------------------ listado
 print("== Listado: quién se puede eliminar y por qué no")
-ok(not LECHE["puede_eliminar"] and LECHE["motivo_no_eliminar"].startswith("Tiene historial (") and LECHE["motivo_no_eliminar"].endswith(": usa Desactivar"),
-   f"insumo con recetas y lotes -> no se puede eliminar: «{LECHE['motivo_no_eliminar']}»")
+ok(not LECHE["puede_eliminar"] and not LECHE["puede_desactivar"]
+   and LECHE["motivo_no_eliminar"] == "Se usa en productos activos (Capuchino, Frappé, Latte): desactívalos o cambia sus recetas primero",
+   f"insumo de productos activos -> no se puede eliminar ni desactivar: «{LECHE['motivo_no_eliminar']}»")
+ARROZ = ins["Arroz a granel"]
+ok(not ARROZ["puede_eliminar"] and ARROZ["puede_desactivar"] and ARROZ["motivo_no_eliminar"].startswith("Tiene historial (")
+   and ARROZ["motivo_no_eliminar"].endswith(": usa Desactivar"),
+   f"insumo con lotes y sin productos activos -> sugiere Desactivar: «{ARROZ['motivo_no_eliminar']}»")
 ok(LECHE["usado_en_productos_activos"] == ["Capuchino", "Frappé", "Latte"], f"Leche se usa en {LECHE['usado_en_productos_activos']}")
-ok(re.fullmatch(r"Este insumo se usa en 3 recetas y tiene historial \([^)]+\); puedes desactivarlo\.", LECHE["mensaje_no_eliminar"]),
+ok(LECHE["mensaje_no_eliminar"] == "Este insumo se usa en 3 productos activos: Capuchino, Frappé, Latte. Primero desactiva esos "
+   "productos o cambia sus recetas; mientras tanto no se puede eliminar ni desactivar.",
    f"mensaje para el diálogo (RF 14): «{LECHE['mensaje_no_eliminar']}»")
+ok(re.fullmatch(r"Este insumo tiene historial \([^)]+\); puedes desactivarlo\.", ARROZ["mensaje_no_eliminar"]),
+   f"sin productos activos sí ofrece desactivar: «{ARROZ['mensaje_no_eliminar']}»")
 
 # ------------------------------------------------------------------ desactivar con recetas activas
 print("== Desactivar insumo usado en productos activos -> 409 con la lista")
@@ -83,9 +91,12 @@ ok(insumos()["Leche entera"]["estado"] == "Activo", "el insumo sigue Activo")
 
 # ------------------------------------------------------------------ DELETE con historial
 print("== Eliminar con historial -> 409 que sugiere Desactivar (ya no desactiva en silencio)")
-r = c.delete(f"{API}/insumos/{JARABE['id_insumo']}", headers=A)
+r = c.delete(f"{API}/insumos/{ARROZ['id_insumo']}", headers=A)
 ok(r.status_code == 409 and "Desactivar" in r.json()["detail"] and "historial" in r.json()["detail"], f"409: {r.json().get('detail')}")
-ok(insumos()["Jarabe de vainilla"]["estado"] == "Activo", "el insumo sigue Activo y en el catálogo")
+ok(insumos()["Arroz a granel"]["estado"] == "Activo", "el insumo sigue Activo y en el catálogo")
+r = c.delete(f"{API}/insumos/{JARABE['id_insumo']}", headers=A)
+ok(r.status_code == 409 and "Frappé" in r.json()["detail"] and "Desactivar" not in r.json()["detail"],
+   f"usado en productos activos -> 409 que lista los productos y no sugiere Desactivar: {r.json().get('detail')}")
 
 # ------------------------------------------------------------------ PUT ya no cambia el estado
 print("== Editar (PUT) ya no cambia el estado")
@@ -253,20 +264,20 @@ function contexto(pagina, respuestas) {
   const filaDe = n => html.split("<tr>").find(f => f.includes(`<strong>${n}</strong>`)) || "";
   res.filaLeche = filaDe("Leche entera");
   res.filaInactivo = filaDe("Inactivo X");
-  // Desactivar: confirmación y luego PATCH con 409 -> mensajeError en la alerta
+  // Leche se usa en productos activos: Desactivar está bloqueado -> el diálogo solo informa
   vm.runInContext(`confirmarDesactivarInsumo(${leche.id_insumo})`, ci);
-  res.confirmDesactivar = { titulo: ci.confirmaciones[0].titulo, mensaje: ci.confirmaciones[0].mensaje };
+  res.confirmDesactivar = { titulo: ci.confirmaciones[0].titulo, mensaje: ci.confirmaciones[0].mensaje, soloInformar: !!ci.confirmaciones[0].soloInformar };
   res.antesDeConfirmar = ci.peticiones.filter(p => p.metodo === "PATCH").length;
-  await ci.confirmaciones[0].onConfirmar();
+  // Si aun así llega un 409 del backend, se muestra con mensajeError en la alerta
+  await vm.runInContext(`cambiarEstadoInsumo(${leche.id_insumo}, "Inactivo")`, ci);
   res.patch = ci.peticiones.find(p => p.metodo === "PATCH");
   res.msgError = { clase: ci.elementos["msg-insumos"].className, texto: ci.elementos["msg-insumos"].textContent };
-  // Eliminar con historial: el diálogo explica por qué y ofrece Desactivar (no manda DELETE);
+  // Eliminar con productos activos: explica y NO ofrece Desactivar (no manda nada);
   // Eliminar sin historial pide confirmación y manda DELETE
   const patchAntes = ci.peticiones.filter(p => p.metodo === "PATCH").length;
   vm.runInContext(`confirmarEliminarInsumo(${leche.id_insumo})`, ci);
   const exp = ci.confirmaciones[1];
-  res.explicacion = exp && { titulo: exp.titulo, mensaje: exp.mensaje, textoConfirmar: exp.textoConfirmar, soloInformar: !!exp.soloInformar };
-  await exp.onConfirmar();
+  res.explicacion = exp && { titulo: exp.titulo, mensaje: exp.mensaje, textoConfirmar: exp.textoConfirmar || "", soloInformar: !!exp.soloInformar };
   res.patchDesdeEliminar = ci.peticiones.filter(p => p.metodo === "PATCH").slice(patchAntes);
   res.deleteConHistorial = ci.peticiones.filter(p => p.metodo === "DELETE").length;
   vm.runInContext(`confirmarEliminarInsumo(9999)`, ci);
@@ -297,25 +308,25 @@ function contexto(pagina, respuestas) {
         res = json.loads(salida.stdout.strip().splitlines()[-1])
         fl = res["filaLeche"]
         ok(">Editar</button>" in fl and ">Desactivar</button>" in fl and ">Activar<" not in fl, "insumo activo: Editar + Desactivar")
-        ok(re.search(r'<button[^>]*onclick="confirmarEliminarInsumo\(\d+\)"[^>]*title="Tiene historial \([^"]+\): usa Desactivar"[^>]*>Eliminar</button>', fl)
+        ok(re.search(r'<button[^>]*onclick="confirmarEliminarInsumo\(\d+\)"[^>]*title="Se usa en productos activos \([^"]+\): desactívalos o cambia sus recetas primero"[^>]*>Eliminar</button>', fl)
            and "disabled" not in fl,
-           "Eliminar con historial se puede tocar (abre la explicación) y conserva el tooltip «Tiene historial (...): usa Desactivar»")
+           "Eliminar con historial se puede tocar (abre la explicación); tooltip con los productos activos que lo usan")
         fi = res["filaInactivo"]
         ok(">Activar</button>" in fi and ">Desactivar<" not in fi and re.search(r'<button[^>]*onclick="confirmarEliminarInsumo\(9999\)"[^>]*>Eliminar', fi) and "disabled" not in fi,
            "insumo inactivo sin historial: Activar + Eliminar habilitado")
-        ok(res["confirmDesactivar"]["titulo"] == "¿Desactivar «Leche entera»?" and "Capuchino" in res["confirmDesactivar"]["mensaje"] and res["antesDeConfirmar"] == 0,
-           f"Desactivar pide confirmación Sí/No antes de enviar: {res['confirmDesactivar']['mensaje']}")
+        ok(res["confirmDesactivar"]["titulo"] == "No se puede desactivar «Leche entera»" and "Capuchino" in res["confirmDesactivar"]["mensaje"]
+           and res["confirmDesactivar"]["soloInformar"] and res["antesDeConfirmar"] == 0,
+           f"Desactivar un insumo de productos activos solo informa (no envía nada): {res['confirmDesactivar']['mensaje']}")
         ok(res["patch"]["cuerpo"] == json.dumps({"estado": "Inactivo"}, separators=(",", ":")) and res["patch"]["url"].endswith("/estado"),
-           f"al confirmar manda PATCH .../estado {res['patch']['cuerpo']}")
+           f"cambiarEstadoInsumo manda PATCH .../estado {res['patch']['cuerpo']}")
         ok(res["msgError"]["clase"] == "alerta-error" and res["msgError"]["texto"].startswith("No se puede desactivar «Leche entera». Se usa en:"),
            f"el 409 se muestra con mensajeError(): {res['msgError']['texto']}")
         e = res["explicacion"]
-        ok(e and e["titulo"] == "No se puede eliminar «Leche entera»" and e["mensaje"].startswith("Este insumo se usa en 3 recetas")
-           and e["textoConfirmar"] == "Desactivar" and not e["soloInformar"],
-           f"Eliminar con historial: diálogo que explica por qué y ofrece «Desactivar»: {e}")
-        ok(res["deleteConHistorial"] == 0 and len(res["patchDesdeEliminar"]) == 1
-           and res["patchDesdeEliminar"][0]["cuerpo"] == json.dumps({"estado": "Inactivo"}, separators=(",", ":")),
-           "«Desactivar» del diálogo manda PATCH .../estado y nunca DELETE")
+        ok(e and e["titulo"] == "No se puede eliminar «Leche entera»" and "Capuchino, Frappé, Latte" in e["mensaje"]
+           and "Primero desactiva esos productos" in e["mensaje"] and e["soloInformar"],
+           f"Eliminar un insumo de productos activos: explica, lista los productos y NO ofrece «Desactivar»: {e}")
+        ok(res["deleteConHistorial"] == 0 and len(res["patchDesdeEliminar"]) == 0,
+           "ese diálogo no manda PATCH ni DELETE")
         ok(res["confirmEliminar"] == "¿Eliminar «Inactivo X»?" and res["delete"]["url"] == "/api/catalogos/insumos/9999",
            f"Eliminar pide confirmación y manda DELETE {res['delete']['url']} (sin ?id_usuario)")
         fp = res["filaProd"]

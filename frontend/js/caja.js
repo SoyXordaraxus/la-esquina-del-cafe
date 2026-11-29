@@ -589,6 +589,7 @@ function pedirConfirmacionCorteCaja() {
     mensaje: `¿Cerrar el corte de hoy? Esperado ${pesos(corteCaja.efectivo_esperado)}, contado ${pesos(fisico)}, ` +
              `diferencia ${dif < 0 ? "-" : ""}${pesos(Math.abs(dif))}.`,
     textoConfirmar: "Sí, cerrar corte",
+    irreversible: true,
     onConfirmar: () => enviarCorteCaja(fisico),
   });
 }
