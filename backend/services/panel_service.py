@@ -7,6 +7,7 @@ Servicio del Panel principal y del Semáforo de inventario (capa de Servicios, D
 Solo lectura: no escribe en la base.
 """
 from datetime import timedelta
+from decimal import ROUND_HALF_UP, Decimal
 
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -164,10 +165,20 @@ def resumen_dia(db: Session) -> dict:
 # 2. SEMÁFORO DE INVENTARIO (RF 10, RF 10.1)
 # ==========================================
 def calcular_estado_semaforo(existencia_actual: float, existencia_minima: float) -> dict:
-    porcentaje = round((existencia_actual / existencia_minima) * 100) if existencia_minima > 0 else 100
-    if porcentaje > 120:
+    """
+    RF 10.1: verde > 120 % del mínimo, amarillo > 100 % y hasta 120 %, rojo <= 100 %.
+    Se clasifica con el porcentaje SIN redondear (antes 100.4 % se redondeaba a 100 y salía
+    rojo, y 120.4 % salía amarillo); el redondeo es solo para mostrarlo. Decimal evita que el
+    error de punto flotante deje un 120 % exacto del lado equivocado.
+    """
+    if existencia_minima > 0:
+        exacto = Decimal(str(existencia_actual)) * 100 / Decimal(str(existencia_minima))
+    else:
+        exacto = Decimal(100)
+    porcentaje = int(exacto.quantize(Decimal(1), rounding=ROUND_HALF_UP))   # solo para mostrar
+    if exacto > 120:
         return {"color": "verde", "etiqueta": "Existencias suficientes", "porcentaje": porcentaje}
-    elif porcentaje > 100:
+    elif exacto > 100:
         return {"color": "amarillo", "etiqueta": "Existencias bajas", "porcentaje": porcentaje}
     else:
         return {"color": "rojo", "etiqueta": "Existencias críticas", "porcentaje": porcentaje}
