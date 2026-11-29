@@ -1,6 +1,7 @@
 """
-Prueba de CP-IMP-02 (Diseño v2.1, Fig. 1) en Recepción, Caducidades y Mermas:
-las reglas de negocio viven en el backend y el frontend solo pinta.
+Prueba de CP-IMP-02 (Diseño v2.1, Fig. 1): separación por capas.
+Las reglas de negocio viven en los servicios del backend, los controladores (routes/)
+solo validan, aplican el rol y llaman al servicio, y el frontend solo pinta.
 
   - POST /api/almacen/mermas/previsualizar: al Cajero NO le llega el costo (RF 11.2), solo
     si requiere autorización; al Administrador sí. El límite de $100 solo está en el backend.
@@ -129,10 +130,16 @@ ok(not (rutas / "almacen.py").exists() and all((rutas / f).exists() for f in ("r
    "almacen.py se dividió en recepcion.py, caducidades.py y mermas.py")
 ok(not (rutas / "auth_tableros.py").exists() and all((rutas / f).exists() for f in ("auth.py", "panel.py", "inventario.py")),
    "auth_tableros.py se dividió en auth.py, panel.py e inventario.py")
-for archivo in ("recepcion.py", "caducidades.py", "mermas.py", "catalogos.py", "usuarios.py", "auth.py", "panel.py", "inventario.py"):
+for archivo in sorted(f.name for f in rutas.glob("*.py") if f.name != "__init__.py"):
     t = (rutas / archivo).read_text(encoding="utf-8")
-    ok("db.query(" not in t and "db.add(" not in t and "commit()" not in t and "_service" in t,
-       f"{archivo}: sin consultas ni escrituras directas a la BD (llama al servicio)")
+    ok(not any(x in t for x in ("db.query(", "db.add(", "db.execute(", "db.scalars(", "commit()", "from models import Insumo", "LoteInsumo"))
+       and ("_service" in t or "services." in t or "from services" in t),
+       f"routes/{archivo}: sin consultas ni escrituras directas a la BD (llama al servicio)")
+ok(not (rutas / "reportes_admin.py").exists() and all((rutas / f).exists() for f in ("reportes.py", "usuarios.py", "bitacora.py", "respaldos.py")),
+   "reportes_admin.py se dividió en reportes.py, usuarios.py, bitacora.py y respaldos.py")
+servicios = RAIZ / "backend" / "services"
+ok(not [f.name for f in servicios.glob("*.py") if f.name != "sesion.py" and "from fastapi" in f.read_text(encoding="utf-8")],
+   "los servicios no dependen de FastAPI (salvo sesion.py, que es la dependencia de autenticación)")
 openapi = c.get("/openapi.json").json()["paths"]
 esperadas = ["/api/almacen/catalogos", "/api/almacen/recepcion", "/api/almacen/lotes", "/api/almacen/caducidades/resumen",
              "/api/almacen/mermas", "/api/almacen/mermas/previsualizar"]
