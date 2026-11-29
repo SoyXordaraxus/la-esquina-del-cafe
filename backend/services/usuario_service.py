@@ -206,8 +206,10 @@ def editar_usuario(db: Session, id_admin: int, id_usuario: int, nombre_usuario: 
 def iniciar_sesion(db: Session, usuario: str, contrasena: str) -> dict:
     user_input = (usuario or "").strip()
     pass_input = (contrasena or "").strip()
-    if not user_input or len(pass_input) < 8:
-        raise DatosInvalidos("Usuario requerido y contraseña de al menos 8 caracteres.")
+    # CP-INT-05: solo se exige que no estén vacíos. Una contraseña corta es una contraseña
+    # incorrecta más (mismo mensaje y mismo conteo de intentos): el login no revela la regla.
+    if not user_input or not pass_input:
+        raise DatosInvalidos("Escribe tu usuario y tu contraseña.")
 
     encontrado = _buscar_por_usuario_o_correo(db, user_input)
     # El límite cuenta por cuenta (su nombre y su correo comparten conteo) o por texto si no existe
