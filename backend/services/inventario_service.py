@@ -257,6 +257,12 @@ def registrar_entrada_lote(db: Session, id_usuario: int, id_insumo: int, codigo_
         if cantidad_ingresada <= 0:
             raise DatosInvalidos("La cantidad recibida debe ser mayor a 0.")
         validar_numero(costo_unitario, "El costo por unidad de compra", COSTO_UNITARIO_MAX, dinero=True)
+        if costo_unitario < 0:
+            raise DatosInvalidos("El costo por unidad de compra no puede ser negativo.")
+        # Proveedor opcional; si se indica debe existir (SQLite no revisa la llave foránea
+        # y MySQL la rechazaría con un error de integridad)
+        if id_proveedor is not None and db.get(Proveedor, id_proveedor) is None:
+            raise DatosInvalidos("El proveedor seleccionado no existe. Elige uno de la lista o deja «Sin proveedor».")
         if insumo.es_perecedero and not caducidad:
             raise DatosInvalidos("Este insumo es perecedero y requiere fecha de caducidad.")
         # RF 4.1: la fecha de caducidad debe ser >= fecha actual

@@ -525,6 +525,7 @@ se prueban con Node si está instalado (si no, esas comprobaciones se omiten).
 | `prueba_nota_recepcion.py` | Nota de recepción opcional (antes factura `FAC-####`): texto libre de hasta 30 caracteres, única por insumo si se captura; ayuda bajo el campo Lote. |
 | `prueba_panel_acciones.py` | Botones de acciones del panel principal y badges. |
 | `prueba_puerto_api.py` | `config.js` usa el mismo origen cuando la página la sirve FastAPI (marca `/servidor-api.js`), con cualquier `PUERTO`; el 8000 fijo solo para `file://` y servidores estáticos externos. |
+| `prueba_recepcion_validaciones.py` | Recepción rechaza costo negativo y proveedor inexistente (400, sin crear lote); costo 0 y sin proveedor sí se aceptan. |
 | `prueba_reiniciar.py` | `preparar.py reiniciar` sobre una base con datos viejos: pide SI, respaldo previo, seed nuevo (Panqué y sus 4 insumos, sin insumos duplicados) y no borra respaldos existentes. |
 | `prueba_reportes.py` | Reportes PDF y CSV de ventas, consumo y mermas (RF 12). |
 | `prueba_respaldos.py` | Respaldo diario programado, recuperación al arrancar, sin duplicados, unidad externa, retención de 30 días, folio y endpoint de estado (RF 21). |
