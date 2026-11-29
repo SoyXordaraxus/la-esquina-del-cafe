@@ -276,6 +276,10 @@
             <div class="alerta-stock" id="alerta-stock">
               Inventario insuficiente. No se realizó el cobro.
             </div>
+            <!-- RF 7: si el cobro se rechaza por stock, la comanda se conserva y se puede ajustar -->
+            <button type="button" class="btn btn-secundario" id="btn-ajustar-comanda" style="display:none; width:100%; margin-top:8px;">
+              Ajustar comanda a lo disponible
+            </button>
 
             <div class="comanda-total" id="comanda-total">Total: $0.00</div>
 

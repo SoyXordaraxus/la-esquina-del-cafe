@@ -256,6 +256,26 @@ function calcularTotal() {
 
 function ocultarAlertaStock() {
   document.getElementById("alerta-stock").style.display = "none";
+  const btn = document.getElementById("btn-ajustar-comanda");
+  if (btn) btn.style.display = "none";
+}
+
+// RF 7: tras un rechazo por stock, reduce cada renglón al máximo que alcanza con el
+// inventario actual (en orden de captura) y quita los que ya no caben.
+function ajustarComanda() {
+  const original = comanda;
+  comanda = [];
+  const cambios = [];
+  original.forEach(item => {
+    const prod = buscarProducto(item.id_producto);
+    const caben = prod ? Math.min(item.cantidad, cuantosMasCaben(prod)) : 0;
+    if (caben > 0) comanda.push({ ...item, cantidad: caben });
+    if (caben < item.cantidad) cambios.push(caben > 0 ? `${item.nombre}: ${item.cantidad} → ${caben}` : `${item.nombre}: se quitó`);
+  });
+  ocultarAlertaStock();
+  renderizarComanda();
+  avisar(cambios.length ? `Comanda ajustada a lo disponible (${cambios.join(", ")}).` : "La comanda ya cabe en el inventario actual.",
+         cambios.length ? "aviso" : "ok");
 }
 
 // 5. Configurar eventos de categorías, cancelar (M1) y cobro (M3)
@@ -289,6 +309,7 @@ function configurarEventos() {
 
   // Botón Cobrar -> abre Modal M3_Cobro
   document.getElementById("btn-abrir-cobro").addEventListener("click", abrirCobro);
+  document.getElementById("btn-ajustar-comanda").addEventListener("click", ajustarComanda);
 
   // RF 16: botones que cobran en un solo toque
   document.getElementById("btn-pago-exacto").addEventListener("click", () =>
@@ -452,12 +473,20 @@ async function procesarVenta(opciones = {}) {
 
   // --- Paso 3: el servidor rechazó la venta (falta de insumos, datos inválidos, error) ---
   if (!resp.ok) {
+    // RF 7: el cobro se detiene, no se descuenta nada y la comanda se conserva intacta
     cerrarModal("modal-cobro");
     const alertaStock = document.getElementById("alerta-stock");
     // 409 sin stock, 400 datos inválidos, 422 de validación o 500: siempre texto legible
-    alertaStock.textContent = mensajeError(data, "No se realizó el cobro. Revise la comanda e intente de nuevo.", resp.status);
+    let texto = mensajeError(data, "No se realizó el cobro. Revise la comanda e intente de nuevo.", resp.status);
+    if (resp.status === 409 && Array.isArray(data.faltantes) && data.faltantes.length) {
+      texto += " Falta: " + data.faltantes.map(f =>
+        `${f.insumo} (hay ${f.disponible} ${f.unidad || ""}, se necesitan ${f.necesario})`.replace(/\s+\)/, ")")).join("; ") + ".";
+    }
+    alertaStock.textContent = texto;
     alertaStock.style.display = "block";
-    cargarProductos();   // vuelve a pedir el catálogo: los productos sin stock se ponen en gris
+    document.getElementById("btn-ajustar-comanda").style.display = resp.status === 409 ? "block" : "none";
+    await cargarProductos();   // vuelve a pedir el catálogo: los productos sin stock se ponen en gris
+    alertaStock.style.display = "block";
     return;
   }
 
