@@ -21,6 +21,7 @@ se usa desde el navegador.
 5. [Instalación en Windows](#5-instalación-en-windows)
 6. [Instalación en Linux, macOS o GitHub Codespaces](#6-instalación-en-linux-macos-o-github-codespaces)
 7. [Usuarios de prueba y recuperación de contraseña](#7-usuarios-de-prueba-y-recuperación-de-contraseña)
+    - [Reiniciar la base de datos de prueba](#reiniciar-la-base-de-datos-de-prueba)
 8. [Variables de entorno](#8-variables-de-entorno)
 9. [Roles y permisos](#9-roles-y-permisos)
 10. [Estructura del proyecto](#10-estructura-del-proyecto)
@@ -179,6 +180,7 @@ Doble clic en **`iniciar.bat`**, o desde la terminal:
 | `iniciar.bat reset` | Borra la base MySQL, la vuelve a poblar y arranca (pide escribir `SI` para confirmar). |
 | `iniciar.bat sqlite` | Plan B sin MySQL: usa `backend\esquina.db` (la crea si no existe). |
 | `iniciar.bat sqlite reset` | Borra `backend\esquina.db`, la vuelve a poblar y arranca. |
+| `iniciar.bat reiniciar` / `iniciar.bat sqlite reiniciar` | Reinicia la base de prueba con el seed actual, con respaldo previo, y no arranca el servidor (ver [Reiniciar la base de datos de prueba](#reiniciar-la-base-de-datos-de-prueba)). |
 
 `iniciar.bat` revisa que estén las dependencias, que MySQL responda, que el puerto esté libre
 y que la base tenga datos; luego arranca el servidor en el puerto 8000 y abre el navegador en
@@ -241,7 +243,7 @@ venv/bin/python -m pip install -r requirements.txt
 En Codespaces Python ya viene instalado; puedes saltarte el `venv` e instalar con
 `python3 -m pip install -r requirements.txt`.
 
-`iniciar.sh` tiene cuatro modos:
+`iniciar.sh` tiene estos modos:
 
 | Comando | Qué hace |
 |---|---|
@@ -249,6 +251,7 @@ En Codespaces Python ya viene instalado; puedes saltarte el `venv` e instalar co
 | `./iniciar.sh reset` | SQLite: borra la base, la vuelve a poblar y arranca. |
 | `./iniciar.sh mysql` | MySQL 8 en Docker (contenedor `mysql-cafe`, base `la_esquina_del_cafe`, usuario `cafe` / `cafe1234`); lo crea o lo enciende si hace falta y puebla la base si está vacía. |
 | `./iniciar.sh mysql reset` | MySQL en Docker: borra la base, la vuelve a poblar y arranca. |
+| `./iniciar.sh reiniciar` / `./iniciar.sh mysql reiniciar` | Reinicia la base de prueba con el seed actual, con respaldo previo, y no arranca el servidor (ver [Reiniciar la base de datos de prueba](#reiniciar-la-base-de-datos-de-prueba)). |
 
 El servidor queda en el puerto 8000 (cámbialo con `PUERTO=8001 ./iniciar.sh`) con recarga
 automática al guardar cambios (`--reload`). En Codespaces el script imprime la dirección del
@@ -292,6 +295,50 @@ el **código maestro** del establecimiento y la nueva contraseña (alfanumérica
 caracteres). El código maestro es el valor de `CODIGO_MAESTRO` (por omisión
 `CAFE-MAESTRO-2026`); cámbialo en `.env` para uso real. Queda registrado en la bitácora.
 No se puede recuperar la contraseña de una cuenta desactivada.
+
+### Reiniciar la base de datos de prueba
+
+Las migraciones (`migraciones.py`) actualizan el **esquema** de una base existente, pero no
+cambian sus **datos**: si tu base se creó con un seed anterior, seguirás viendo los insumos y
+ventas de entonces (por ejemplo "Leche entera 1 L" o ventas de pruebas manuales) y no
+aparecerán los datos nuevos (como el Panqué de mantequilla). Para dejarla igual que una base
+recién creada:
+
+| Sistema | SQLite | MySQL |
+|---|---|---|
+| Linux / macOS / Codespaces | `./iniciar.sh reiniciar` | `./iniciar.sh mysql reiniciar` (contenedor Docker) |
+| Windows | `iniciar.bat sqlite reiniciar` | `iniciar.bat reiniciar` (MySQL de `.env`) |
+| Directo (desde `backend/`, con `DATABASE_URL` definida) | `python3 preparar.py reiniciar` | `python3 preparar.py reiniciar` |
+
+**Cuándo usarlo:** después de actualizar el seed (al traer cambios de `seed.py` con `git pull`)
+o antes de una demostración, para empezar con los datos de prueba limpios.
+
+> **Atención: borra todos los datos actuales de la base** (ventas, lotes, mermas, usuarios
+> creados a mano, bitácora). Antes de borrar pide escribir `SI` y guarda un respaldo.
+
+Qué hace, en orden:
+
+1. Pide escribir `SI` para continuar (con `--sin-confirmar` no pregunta, p. ej.
+   `./iniciar.sh reiniciar --sin-confirmar`). Cualquier otra respuesta cancela sin tocar nada.
+2. Guarda un respaldo de la base actual en `backend/backups/`:
+   - SQLite: copia del archivo, `esquina_antes_de_reiniciar_<AAAAMMDD_HHMMSS>.db`.
+   - MySQL: volcado `.sql` (el mismo que genera la pantalla Respaldos),
+     `esquina_antes_de_reiniciar_<AAAAMMDD_HHMMSS>.sql`.
+
+   Si el respaldo falla, se detiene sin borrar nada. Nunca sobrescribe ni borra respaldos
+   existentes ni la carpeta `backend/backups/`. Estos archivos no aparecen en la pantalla
+   Respaldos ni les aplica la retención de 30 días: bórralos a mano cuando ya no los necesites.
+3. Borra la base, la crea vacía, corre `seed.py` (datos iniciales, incluidas las ventas del
+   turno) y aplica las migraciones.
+4. Termina **sin arrancar el servidor**: arráncalo después con `./iniciar.sh` (o
+   `iniciar.bat`, con el mismo motor). Si el servidor estaba encendido, apágalo antes con Ctrl+C.
+
+Para volver a los datos anteriores: en SQLite, con el servidor apagado, copia el `.db` del
+respaldo sobre `backend/esquina.db`; en MySQL, importa el `.sql` (por ejemplo con
+`mysql -u cafe -p la_esquina_del_cafe < backend/backups/esquina_antes_de_reiniciar_....sql`).
+
+`reset` (`./iniciar.sh reset`, `iniciar.bat sqlite reset`) sigue existiendo para borrar y
+arrancar en un paso, pero **no** saca respaldo; para bases con datos que importen usa `reiniciar`.
 
 ---
 
@@ -359,7 +406,8 @@ la-esquina-del-cafe/
 │   ├── models.py            Modelos de las 14 tablas
 │   ├── migraciones.py       Migraciones ligeras e idempotentes para bases ya existentes
 │   ├── seed.py              Crea las tablas y carga los datos iniciales (única fuente de datos de prueba)
-│   ├── preparar.py          Ayudante de iniciar.bat: dependencias, base de datos, migraciones, puerto, navegador
+│   ├── preparar.py          Ayudante de iniciar.bat/.sh: dependencias, base de datos, migraciones,
+│   │                        reiniciar la base de prueba (con respaldo previo), puerto, navegador
 │   ├── database/
 │   │   └── estructura.sql   Script SQL de referencia del esquema (MySQL), con triggers de la bitácora
 │   ├── routes/              Capa de API/Controladores (mismas URLs /api/...)
@@ -442,6 +490,7 @@ se prueban con Node si está instalado (si no, esas comprobaciones se omiten).
 | `prueba_lote.py` | Campo Lote en Recepción: obligatorio, formato, único por insumo y visible en todas las pantallas y reportes (RF 4). |
 | `prueba_migraciones.py` | Migraciones sobre una base con el esquema anterior: idempotentes y el sistema funciona después. |
 | `prueba_panel_acciones.py` | Botones de acciones del panel principal y badges. |
+| `prueba_reiniciar.py` | `preparar.py reiniciar` sobre una base con datos viejos: pide SI, respaldo previo, seed nuevo (Panqué y sus 4 insumos, sin insumos duplicados) y no borra respaldos existentes. |
 | `prueba_reportes.py` | Reportes PDF y CSV de ventas, consumo y mermas (RF 12). |
 | `prueba_respaldos.py` | Respaldo diario programado, recuperación al arrancar, sin duplicados, unidad externa, retención de 30 días, folio y endpoint de estado (RF 21). |
 | `prueba_seed.py` | Datos iniciales: un insumo por concepto, Panqué de mantequilla, recetas coherentes y ventas reales. |

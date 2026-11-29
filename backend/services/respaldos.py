@@ -252,15 +252,12 @@ def _copiar_a_externa(ruta: Path) -> dict:
         return {"externo": False, "aviso": aviso[:255], "registrar": True}
 
 
-def generar_respaldo(db: Session, tipo: str, id_usuario: int) -> dict:
-    """Escribe backups/respaldo_<tipo>_<fecha>.sql, lo copia a la unidad externa y aplica la retención."""
-    if tipo not in TIPOS:
-        raise DatosInvalidos(f"Tipo de respaldo no válido: {tipo}.")
-    CARPETA_BACKUPS.mkdir(parents=True, exist_ok=True)
-    ahora = tiempo.ahora_local()
-    nombre = f"respaldo_{tipo}_{ahora.strftime('%Y%m%d_%H%M%S')}.sql"
-    ruta = CARPETA_BACKUPS / nombre
-
+def escribir_volcado(ruta: Path, tipo: str) -> Path:
+    """
+    Escribe en `ruta` el volcado .sql (esquema + datos) de la base actual, con el
+    encabezado de siempre. No registra en bitácora ni aplica la retención: lo usan
+    generar_respaldo() y preparar.py reiniciar (respaldo previo al reinicio).
+    """
     motor = engine.dialect.name
     if motor == "mysql":
         cuerpo = _volcado_mysql()
@@ -271,12 +268,26 @@ def generar_respaldo(db: Session, tipo: str, id_usuario: int) -> dict:
 
     lineas = [
         "-- Respaldo Local La Esquina del Cafe",
-        f"-- Generado: {ahora.isoformat(timespec='seconds')}",
+        f"-- Generado: {tiempo.ahora_local().isoformat(timespec='seconds')}",
         f"-- Tipo: {tipo}",
         f"-- Motor: {motor}\n",
         *cuerpo,
     ]
+    ruta.parent.mkdir(parents=True, exist_ok=True)
     ruta.write_text("\n".join(lineas), encoding="utf-8")
+    return ruta
+
+
+def generar_respaldo(db: Session, tipo: str, id_usuario: int) -> dict:
+    """Escribe backups/respaldo_<tipo>_<fecha>.sql, lo copia a la unidad externa y aplica la retención."""
+    if tipo not in TIPOS:
+        raise DatosInvalidos(f"Tipo de respaldo no válido: {tipo}.")
+    CARPETA_BACKUPS.mkdir(parents=True, exist_ok=True)
+    ahora = tiempo.ahora_local()
+    nombre = f"respaldo_{tipo}_{ahora.strftime('%Y%m%d_%H%M%S')}.sql"
+    ruta = CARPETA_BACKUPS / nombre
+
+    escribir_volcado(ruta, tipo)
     limpiar_antiguos(CARPETA_BACKUPS)
 
     copia = _copiar_a_externa(ruta)
