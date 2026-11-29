@@ -13,7 +13,8 @@ from sqlalchemy.orm import Session
 from models import Usuario
 from services.bitacora import registrar_bitacora
 from services.contrasenas import MENSAJE_POLITICA, cumple_politica, hashear, necesita_rehash, verificar
-from services.errores import Conflicto, DatosInvalidos, ErrorNegocio, NoAutorizado, NoEncontrado
+from services import intentos_login
+from services.errores import Conflicto, DatosInvalidos, DemasiadosIntentos, ErrorNegocio, NoAutorizado, NoEncontrado
 from services.secretos import codigo_maestro
 from services.sesion import crear_token, invalidar_sesiones, rol_normalizado
 from services.tiempo import NOMBRE_ZONA, formato_local
@@ -209,10 +210,24 @@ def iniciar_sesion(db: Session, usuario: str, contrasena: str) -> dict:
         raise DatosInvalidos("Usuario requerido y contraseña de al menos 8 caracteres.")
 
     encontrado = _buscar_por_usuario_o_correo(db, user_input)
+    # El límite cuenta por cuenta (su nombre y su correo comparten conteo) o por texto si no existe
+    clave = f"id:{encontrado.id_usuario}" if encontrado else f"txt:{user_input.lower()}"
+    if intentos_login.esta_bloqueado(clave):
+        raise DemasiadosIntentos(intentos_login.MENSAJE_BLOQUEO)
     if not encontrado or not verificar(pass_input, encontrado.contrasena):
+        cuenta = f"'{encontrado.nombre_usuario}'" if encontrado else f"inexistente '{user_input[:60]}'"
+        fallos = intentos_login.registrar_fallo(clave)
+        _registrar_intento_fallido(db, encontrado, "SESION_FALLIDA",
+                                   f"Inicio de sesión fallido (usuario o contraseña incorrectos) para la cuenta {cuenta} "
+                                   f"(intento {fallos} de {intentos_login.MAX_INTENTOS} en 15 min)")
+        if fallos >= intentos_login.MAX_INTENTOS:
+            _registrar_intento_fallido(db, encontrado, "SESION_BLOQUEADA",
+                                       f"Inicio de sesión bloqueado 15 min para la cuenta {cuenta} "
+                                       f"por {fallos} intentos fallidos")
         raise CredencialesInvalidas("Usuario o contraseña incorrectos.")
     if (encontrado.estado or "").lower() != "activo":
         raise NoAutorizado("Esta cuenta está desactivada. Contacta al Administrador.")
+    intentos_login.limpiar(clave)
 
     rol_norm = rol_normalizado(encontrado.rol)   # contrato del frontend: "Administrador" | "Cajero"
     # Migra contraseñas antiguas en texto plano (o con menos iteraciones) al hash actual
@@ -297,6 +312,7 @@ def recuperar_contrasena(db: Session, usuario: str, codigo_maestro: str, nueva_c
 
     encontrado.contrasena = hashear(nueva_pass)
     invalidar_sesiones(encontrado)   # quien tuviera una sesión abierta con la contraseña anterior la pierde
+    intentos_login.limpiar(f"id:{encontrado.id_usuario}")   # con la contraseña nueva ya puede entrar
     registrar_bitacora(db, encontrado.id_usuario, "RECUPERACION_CONTRASENA",
                        f"Restablecimiento local de contraseña mediante Código Maestro para '{encontrado.nombre_usuario}'.")
     db.commit()

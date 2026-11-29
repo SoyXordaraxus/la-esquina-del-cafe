@@ -32,5 +32,9 @@ class Conflicto(ErrorNegocio):
     codigo = 409
 
 
+class DemasiadosIntentos(ErrorNegocio):
+    codigo = 429
+
+
 class ErrorInterno(ErrorNegocio):
     codigo = 500
