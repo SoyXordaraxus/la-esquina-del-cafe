@@ -25,6 +25,8 @@ se usa desde el navegador.
 9. [Roles y permisos](#9-roles-y-permisos)
 10. [Estructura del proyecto](#10-estructura-del-proyecto)
 11. [Pruebas](#11-pruebas)
+    - [Migraciones de bases existentes](#migraciones-de-bases-existentes)
+    - [Estados de lote](#estados-de-lote)
 12. [Respaldos](#12-respaldos)
 13. [Solución de problemas comunes](#13-solución-de-problemas-comunes)
 14. [Flujo de trabajo con Git](#14-flujo-de-trabajo-con-git)
@@ -48,19 +50,33 @@ se usa desde el navegador.
 | Módulo (pantalla) | Qué hace | RF |
 |---|---|---|
 | Inicio de sesión (`login.html`) | Login con usuario o correo y contraseña; sesión con token firmado y menú según el rol. Recuperación de contraseña con código maestro. | RF 1, 1.1, 1.2 |
-| Panel principal (`inicio.html`) | Ventas y tickets del día, alertas de caducidad y de existencias con botones que llevan a la acción (reabastecer, registrar merma, ver lote). | RF 6.1, 10 |
-| Caja (`caja.html`) | Comanda y **cobro rápido en 3 toques** (ver abajo). Muestra qué productos se pueden vender según el stock compartido entre recetas; el backend vuelve a validar el stock y descuenta los insumos por PEPS en una sola transacción. Avisos sin ventanas que haya que cerrar. | RF 7, 7.1, 15, 16, 19 |
-| Recepción (`recepcion.html`) | Entrada de lotes con proveedor, costo, caducidad (no puede ser pasada) y factura con formato `FAC-` + 3 a 8 dígitos. Convierte la unidad de compra a la unidad base (1 kg = 1000 g). | RF 2, 4, 4.1, 18 |
-| Mermas (`mermas.html`) | Baja de insumos por motivo de catálogo. Si la pérdida supera $100.00 MXN y la registra un Cajero, se pide la contraseña del Administrador; el Cajero no ve el monto exacto. | RF 11, 11.1, 11.2, 14 |
-| Inventario / Semáforo (`semaforo.html`) | Existencias por insumo contra su mínimo de reposición: verde (más de 120 %), amarillo (101–120 %), rojo (100 % o menos). Excluye lotes caducados o agotados. | RF 10, 10.1 |
+| Panel principal (`inicio.html`) | Ventas netas y tickets del día, alertas de caducidad y de existencias (con su nivel: caducado, urgente, preventivo, stock bajo) y botones que llevan a la acción (reabastecer, registrar merma, ver lote). | RF 6.1, 9, 10 |
+| Caja (`caja.html`) | Comanda y **cobro rápido en 3 toques** (ver abajo). Muestra qué productos se pueden vender según el stock compartido entre recetas; el backend vuelve a validar el stock y descuenta los insumos por PEPS en una sola transacción. Avisos sin ventanas que haya que cerrar. Si el cobro se rechaza por falta de insumos, la comanda se conserva y "Ajustar comanda" la reduce a lo disponible (lo calcula el backend). Botón **Corte de caja** para el cierre del día por el Barista/Cajero. | RF 7, 7.1, 15, 16, 19 |
+| Recepción (`recepcion.html`) | Entrada de lotes con **Lote** (código del proveedor, único por insumo), proveedor, costo, caducidad (no puede ser pasada) y No. de factura/nota (`FAC-` + 3 a 8 dígitos). Convierte la unidad de compra a la unidad base (1 kg = 1000 g). | RF 2, 4, 4.1, 18 |
+| Mermas (`mermas.html`) | Baja de insumos por motivo de catálogo. Si la pérdida supera $100.00 MXN y la registra un Cajero, se pide la contraseña del Administrador; el Cajero no ve el monto exacto (el costo ni siquiera llega a su navegador: el backend solo le dice si hará falta la autorización). | RF 11, 11.1, 11.2, 14 |
+| Inventario / Semáforo (`semaforo.html`) | Existencias por insumo contra su mínimo de reposición: verde (más de 120 %), amarillo (101–120 %), rojo (100 % o menos). Excluye lotes caducados o agotados, usa la misma existencia vigente que Caja, Panel y Caducidades, y se actualiza solo (al volver a la pestaña y cada 15 s). | RF 10, 10.1 |
 | Caducidades (`caducidades.html`) | Lotes por vencer (alerta hasta 5 días antes). Los lotes vencidos pasan solos a "Caducado" y los que llegan a 0 a "Agotado". | RF 5, 6, 6.1 |
 | Insumos (`insumos.html`) | Catálogo maestro: unidad base, unidad de compra, factor de conversión, mínimo de reposición. Editar, activar/desactivar y eliminar con confirmación. | RF 2, 14, 18 |
 | Productos (`productos.html`) | Productos de venta con su receta (insumos y cantidades). Cambiar el precio no altera las ventas ya registradas. | RF 3, 14, 18 |
-| Ventas (`ventas.html`) | Historial con detalle (precio cobrado e insumos descontados) y cancelación/devolución solo por el Administrador, con motivo de catálogo. | RF 3, 9, 18 |
+| Ventas (`ventas.html`) | Historial con tarjetas de ventas brutas, cancelaciones/devoluciones y netas; detalle (precio cobrado e insumos descontados por lote); **cancelación** de la venta completa o **devolución de productos específicos** solo por el Administrador, con motivo de catálogo y confirmación Sí/No; consulta y cierre del corte de caja. | RF 3, 9, 14, 18 |
 | Reportes (`reportes.html`) | Reportes de ventas, consumo de insumos y mermas por periodo; exportación a PDF y CSV (para Excel), generados localmente. | RF 12, 20 |
-| Usuarios (`usuarios.html`) | Alta y edición de usuarios (Administrador / Cajero), activar/desactivar; contraseñas alfanuméricas de al menos 8 caracteres. | RF 1, 1.1, 14 |
-| Bitácora (`bitacora.html`) | Registro de solo lectura de inicios de sesión, cambios de catálogo, ventas, cancelaciones, mermas, respaldos, etc. | RF 13 |
+| Usuarios (`usuarios.html`) | Alta y edición de usuarios (Administrador / Cajero), activar/desactivar con confirmación; correo opcional; contraseñas de al menos 8 caracteres, solo letras y números (sin símbolos ni espacios). | RF 1, 1.1, 14 |
+| Bitácora (`bitacora.html`) | Registro de solo lectura de inicios de sesión, cambios de catálogo, ventas, cancelaciones, devoluciones, cortes, mermas, respaldos, etc. La base de datos rechaza cualquier modificación o borrado (triggers). | RF 13 |
 | Respaldos (`respaldos.html`) | Respaldo `.sql` manual, diario a una hora programada y al cerrar el sistema; copia a unidad externa e histórico de 30 días. | RF 21 |
+
+### Devolución de productos y corte de caja (RF 9)
+
+- **Devolver productos** (Ventas → Devolver, solo Administrador): se eligen los renglones y
+  cuántas unidades; los insumos regresan al **mismo lote** del que salieron (proporcional a lo
+  devuelto). Si ese lote ya caducó, esa parte se registra como **merma** con motivo "Caducidad".
+  La venta no se elimina: queda en `devolucion_parcial` o, si se devolvió todo, en `devuelta`
+  (distinto de `cancelada`). Ventas netas = total − devuelto, en el historial, los reportes, el
+  Panel y el corte.
+- **Corte de caja**: el Barista/Cajero lo cierra desde Caja ("Corte de caja") y el
+  Administrador lo consulta (y también puede cerrarlo) desde Ventas. Efectivo esperado =
+  ventas en efectivo − cancelaciones en efectivo − devoluciones en efectivo (por fecha de la
+  venta); se captura el efectivo contado, se confirma Sí/No y se guarda la diferencia con el
+  responsable. Un corte por día.
 
 ### Cobro rápido en Caja (RF 16: máximo 3 interacciones)
 
@@ -260,7 +276,8 @@ En Windows con Git Bash, `iniciar.sh` también detecta `venv\Scripts\python`.
 | Administrador | `admin@esquinadelcafe.mx` | `Andres Mosso` | `admin123` |
 | Cajero | `osvaldo@esquinadelcafe.mx` | `Osvaldo Vazquez` | `cajero123` |
 
-No existe un usuario llamado `admin`: usa el correo.
+No existe un usuario llamado `admin`: usa el correo. Al crear usuarios nuevos el correo es
+opcional; si se captura, debe ser válido y no repetirse.
 
 **Datos de prueba: una sola fuente.** Todos los datos iniciales (usuarios, proveedor,
 insumos, lotes, productos con receta, ventas y mermas) salen de `backend/seed.py`; no hay
@@ -304,13 +321,13 @@ menú): un Cajero que llame a una ruta de Administrador recibe 403.
 | Pantalla | Administrador | Cajero |
 |---|:---:|:---:|
 | Inicio (panel con métricas y alertas) | Sí | No |
-| Caja (cobrar) | Sí | Sí (pantalla inicial del Cajero) |
+| Caja (cobrar y corte de caja) | Sí | Sí (pantalla inicial del Cajero); cierra el corte de caja del día |
 | Recepción de lotes | Sí | Sí |
 | Mermas | Sí, ve el monto | Sí; si la pérdida supera $100 necesita la contraseña del Administrador y no ve el monto exacto |
 | Inventario (semáforo) | Sí | No |
 | Caducidades | Sí | No |
 | Insumos y Productos (catálogos) | Sí | No |
-| Ventas (historial, detalle, cancelación) | Sí | No |
+| Ventas (historial, detalle, cancelación, devolución, consulta del corte) | Sí | No |
 | Reportes PDF/CSV | Sí | No |
 | Usuarios | Sí | No |
 | Bitácora | Sí | No |
@@ -320,42 +337,68 @@ menú): un Cajero que llame a una ruta de Administrador recibe 403.
 
 ## 10. Estructura del proyecto
 
+El backend sigue las 4 capas del Diseño v2.1 (Fig. 1): **Presentación** (`frontend/`) →
+**API/Controladores** (`backend/routes/`, solo validan la entrada con Pydantic, aplican el rol
+y llaman al servicio) → **Servicios** (`backend/services/`, reglas de negocio, PEPS,
+explosión de recetas, alertas y bitácora, cada escritura en una transacción) → **Acceso a
+datos** (`models.py` + SQLAlchemy + MySQL/SQLite). El frontend solo pinta lo que calcula el
+backend (disponibilidad en Caja, nivel de alerta, si una merma requiere autorización).
+
 ```
 la-esquina-del-cafe/
 ├── iniciar.bat              Arranque en Windows (MySQL local o SQLite), lee .env
 ├── iniciar.sh               Arranque en Linux/macOS/Codespaces (SQLite o MySQL en Docker)
 ├── requirements.txt         Dependencias de Python
 ├── .env.ejemplo             Plantilla de configuración (copiar como .env)
+├── docs/
+│   └── CORRECCIONES_MATRIZ_PRUEBAS.md  Respuesta a la matriz de pruebas del equipo evaluador
 ├── backend/
-│   ├── main.py              App FastAPI: rutas, frontend estático, respaldo diario y al cerrar
-│   ├── database.py          Conexión SQLAlchemy (DATABASE_URL); MySQL en UTC
+│   ├── main.py              App FastAPI: rutas, errores de negocio -> HTTP, migraciones al
+│   │                        arrancar, frontend estático, respaldo diario y al cerrar
+│   ├── database.py          Conexión SQLAlchemy (DATABASE_URL); MySQL en UTC; SQLite con BEGIN IMMEDIATE
 │   ├── models.py            Modelos de las 14 tablas
-│   ├── seed.py              Crea las tablas y carga los datos iniciales
-│   ├── preparar.py          Ayudante de iniciar.bat: dependencias, base de datos, puerto, navegador
+│   ├── migraciones.py       Migraciones ligeras e idempotentes para bases ya existentes
+│   ├── seed.py              Crea las tablas y carga los datos iniciales (única fuente de datos de prueba)
+│   ├── preparar.py          Ayudante de iniciar.bat: dependencias, base de datos, migraciones, puerto, navegador
 │   ├── database/
-│   │   └── estructura.sql   Script SQL de referencia del esquema (MySQL)
-│   ├── routes/
-│   │   ├── auth_tableros.py Login, recuperación, panel principal y semáforo
-│   │   ├── ventas.py        Caja: productos disponibles, cobro, historial y cancelación
-│   │   ├── almacen.py       Recepción de lotes, caducidades y mermas
-│   │   ├── catalogos.py     Insumos y productos con recetas
-│   │   └── reportes_admin.py Reportes, usuarios, bitácora y respaldos
-│   ├── services/
-│   │   ├── sesion.py        Tokens JWT y control de acceso por rol
-│   │   ├── contrasenas.py   Hash PBKDF2 y política de contraseñas
-│   │   ├── venta_service.py Cobro en una transacción, descuento PEPS, cancelaciones
-│   │   ├── reportes_export.py Generación de PDF y CSV
+│   │   └── estructura.sql   Script SQL de referencia del esquema (MySQL), con triggers de la bitácora
+│   ├── routes/              Capa de API/Controladores (mismas URLs /api/...)
+│   │   ├── auth.py          /api/auth: login y recuperación de contraseña
+│   │   ├── panel.py         /api/dashboard/resumen: panel principal
+│   │   ├── inventario.py    /api/inventario/semaforo
+│   │   ├── ventas.py        /api/ventas: productos, validar-comanda, cobro, historial, resumen,
+│   │   │                    detalle, cancelación, devolución y corte de caja
+│   │   ├── recepcion.py     /api/almacen/catalogos y /recepcion
+│   │   ├── caducidades.py   /api/almacen/lotes y /caducidades/resumen
+│   │   ├── mermas.py        /api/almacen/mermas y /mermas/previsualizar
+│   │   ├── catalogos.py     /api/catalogos: insumos y productos con recetas
+│   │   ├── usuarios.py      /api/admin/usuarios
+│   │   ├── reportes.py      /api/admin/reportes (vista previa, PDF y CSV)
+│   │   ├── bitacora.py      /api/admin/bitacora (solo lectura)
+│   │   └── respaldos.py     /api/admin/respaldos
+│   ├── services/            Capa de Servicios
+│   │   ├── venta_service.py Cobro ACID con PEPS, validar-comanda, cancelación, devolución, corte de caja
+│   │   ├── inventario_service.py  Existencia vigente unificada, recepción, lotes, nivel_alerta, mermas
+│   │   ├── catalogo_service.py    Insumos y productos/recetas
+│   │   ├── usuario_service.py     Usuarios, política de contraseñas, login y recuperación
+│   │   ├── panel_service.py       Panel principal y semáforo
+│   │   ├── reportes_service.py    Datos de los reportes y exportación
+│   │   ├── reportes_export.py     Generación de PDF y CSV
 │   │   ├── respaldos.py     Respaldos .sql, programador diario, unidad externa, retención
-│   │   ├── bitacora.py      Registro en la bitácora
+│   │   ├── bitacora.py      Registro y consulta de la bitácora
+│   │   ├── errores.py       Errores de negocio (400/403/404/409) sin depender de HTTP
+│   │   ├── estados.py       Estados de lote: Vigente / Agotado / Caducado
+│   │   ├── contrasenas.py   Hash PBKDF2 y política de contraseñas
+│   │   ├── sesion.py        Tokens JWT y control de acceso por rol
 │   │   └── tiempo.py        Zona horaria del negocio (único lugar donde se define)
-│   ├── pruebas/             Pruebas automáticas (ver sección 11)
+│   ├── pruebas/             Pruebas automáticas y correr_todas.py (ver sección 11)
 │   └── backups/             Respaldos .sql generados (no se sube a Git)
 └── frontend/
     ├── login.html, inicio.html, caja.html, ...   Una página por pantalla
     ├── css/estilos.css      Estilos de todo el sistema
     └── js/
-        ├── config.js        Dirección del API, sesión y token en cada petición (cargar primero)
-        ├── menu.js          Barra superior, menú lateral por rol y modales
+        ├── config.js        Dirección del API, sesión, token en cada petición y mensajes de error (cargar primero)
+        ├── menu.js          Barra superior, menú lateral por rol, diálogo Sí/No único y avisos (toast)
         └── <pantalla>.js    Lógica de cada pantalla
 ```
 
@@ -385,12 +428,15 @@ se prueban con Node si está instalado (si no, esas comprobaciones se omiten).
 
 | Archivo | Qué prueba |
 |---|---|
-| `prueba_caja_sin_backend.py` | Caja sin catálogo simulado: sin backend avisa y no permite cobrar. |
-| `prueba_caja_stock_factura.py` | Límite de la comanda según el stock compartido entre recetas (RF 7, 7.1) y factura `FAC-####` en Recepción (RF 18). |
 | `prueba_bitacora_inmutable.py` | La bitácora rechaza UPDATE/DELETE en la base (triggers) e INSERT sigue funcionando (RF 13). |
-| `prueba_cobro_rapido.py` | Venta de un producto en 3 toques con pago exacto, tarjeta o billete; sin `alert()`; Enter y doble toque (RF 16). |
-| `prueba_contrasenas.py` | Contraseña solo con letras y números, mínimo 8, en alta, edición y recuperación (RF 1.1). |
+| `prueba_caja_sin_backend.py` | Caja sin catálogo simulado: sin backend avisa y no permite cobrar. |
+| `prueba_caja_stock_factura.py` | Límite de la comanda según el stock compartido (validar-comanda, RF 7, 7.1) y factura `FAC-####` en Recepción (RF 18). |
+| `prueba_capas.py` | Separación por capas: controladores sin acceso directo a la BD, servicios sin FastAPI, mismas URLs, merma previsualizada sin costo para el Cajero, nivel_alerta del backend. |
 | `prueba_catalogos_estado.py` | Editar, desactivar/activar y eliminar insumos y productos. |
+| `prueba_cobro_rapido.py` | Venta de un producto en 3 toques con pago exacto, tarjeta o billete; sin `alert()`; Enter y doble toque (RF 16). |
+| `prueba_confirmaciones.py` | Diálogo Sí/No único en eliminar, cancelar, devolver y desactivar; "Desactivar" cuando no se puede eliminar (RF 14). |
+| `prueba_contrasenas.py` | Contraseña solo con letras y números, mínimo 8, en alta, edición y recuperación (RF 1.1). |
+| `prueba_devolucion_parcial.py` | Devolución de productos específicos (con lote caducado a merma), cancelación posterior, tarjetas del historial y corte de caja por el Cajero (RF 9). |
 | `prueba_errores_sesion.py` | Mensajes de error y cierre de sesión. |
 | `prueba_inventario_vigente.py` | Inventario, Caducidades, Panel y Caja muestran la misma existencia vigente tras cada movimiento; semáforo en tiempo real (RF 8, 10). |
 | `prueba_lote.py` | Campo Lote en Recepción: obligatorio, formato, único por insumo y visible en todas las pantallas y reportes (RF 4). |
@@ -399,7 +445,38 @@ se prueban con Node si está instalado (si no, esas comprobaciones se omiten).
 | `prueba_reportes.py` | Reportes PDF y CSV de ventas, consumo y mermas (RF 12). |
 | `prueba_respaldos.py` | Respaldo diario programado, recuperación al arrancar, sin duplicados, unidad externa, retención de 30 días, folio y endpoint de estado (RF 21). |
 | `prueba_seed.py` | Datos iniciales: un insumo por concepto, Panqué de mantequilla, recetas coherentes y ventas reales. |
+| `prueba_stock_insuficiente.py` | Cobro con stock insuficiente -> 409 sin efectos; cobros simultáneos sin vender de más (SQLite y MySQL); "Ajustar comanda" (RF 7). |
+| `prueba_unidades_selectores.py` | Unidad base visible en los selectores de insumo de recetas, recepción y mermas. |
+| `prueba_usuarios_correo.py` | Correo de usuario opcional y único si se captura. |
 | `prueba_zona_horaria.py` | Una venta a las 23:30 hora de México cuenta en ese día aunque en UTC ya sea el siguiente. |
+
+### Migraciones de bases existentes
+
+`create_all` crea las tablas que faltan, pero no agrega columnas, índices ni triggers a una
+base que ya existe. Por eso `backend/migraciones.py` revisa la base con `inspect()` y aplica,
+de forma idempotente y con la versión de cada motor (MySQL 8 y SQLite), lo que le falte:
+estados de lote `Disponible` → `Vigente`, columna `codigo_lote` (NOT NULL e índice único por
+insumo), triggers de la bitácora, columnas de devolución y del corte de caja, y correo
+opcional (en SQLite se reconstruye la tabla `usuario` conservando los ids).
+
+Se aplica sola al arrancar el servidor (`main.py`), en `iniciar.bat` (`preparar.py bd`) y en
+`seed.py`. Verás en la consola líneas `Migración aplicada: ...` la primera vez; después ya no
+cambia nada. **Antes de actualizar una base con datos reales, haz un respaldo** (pantalla
+Respaldos o copia de `backend/esquina.db`). Si el usuario de MySQL no tiene permiso `TRIGGER`,
+el sistema arranca igual y muestra un aviso (ver "Usuario de MySQL dedicado").
+
+### Estados de lote
+
+| Estado | Significado | Cuenta en la existencia vigente |
+|---|---|:---:|
+| `Vigente` | Tiene saldo y no ha vencido | Sí |
+| `Agotado` | Su saldo llegó a 0 (RF 5); si una cancelación o devolución le regresa insumos, vuelve a `Vigente` | No |
+| `Caducado` | Venció (o se marcó caducado): queda bloqueado para ventas y se canaliza a merma (RF 6) | No |
+
+La existencia vigente (Inventario, Caja, Panel y Caducidades) se calcula en un solo lugar:
+`services/inventario_service.py` → `existencias_vigentes()`.
+
+---
 
 ## 12. Respaldos
 
