@@ -23,6 +23,7 @@ se usa desde el navegador.
 7. [Usuarios de prueba y recuperación de contraseña](#7-usuarios-de-prueba-y-recuperación-de-contraseña)
     - [Reiniciar la base de datos de prueba](#reiniciar-la-base-de-datos-de-prueba)
 8. [Variables de entorno](#8-variables-de-entorno)
+    - [Seguridad](#seguridad)
 9. [Roles y permisos](#9-roles-y-permisos)
 10. [Estructura del proyecto](#10-estructura-del-proyecto)
 11. [Pruebas](#11-pruebas)
@@ -393,6 +394,46 @@ En Windows se escriben en `.env` (ver `.env.ejemplo`); en Linux/macOS se exporta
 | `PUERTO` | Puerto del servidor (`iniciar.bat` e `iniciar.sh`). Las páginas servidas por el sistema llaman al API en su mismo origen, así que funciona con cualquier puerto; el 8000 fijo de `config.js` solo se usa al abrir el HTML con doble clic (`file://`) o con un servidor estático externo. | `8000` | `8080` |
 | `HOST` | Interfaz donde escucha el servidor (solo `iniciar.bat`; `iniciar.sh` usa `0.0.0.0`). Con `0.0.0.0` se puede entrar desde otros equipos de la red. | `127.0.0.1` | `0.0.0.0` |
 
+### Seguridad
+
+**Clave de sesión y código maestro.** No hay valores fijos en el código. Si `SECRET_KEY` o
+`CODIGO_MAESTRO` no están definidas, el sistema las genera al azar en el primer arranque y las
+guarda en dos archivos locales, con permisos solo para el dueño (0600) y excluidos de git:
+
+| Archivo | Contenido | Qué pasa si se borra |
+|---|---|---|
+| `backend/.clave_sesion` | Clave para firmar los tokens (`secrets.token_urlsafe(48)`). | Se genera otra al arrancar y todas las sesiones abiertas se cierran (hay que volver a iniciar sesión). |
+| `backend/.codigo_maestro` | Código maestro de recuperación (p. ej. `ABCD-EFGH-JKLM-NPQR`). | Se genera y se muestra otro al arrancar; el anterior deja de servir. |
+
+El código maestro se muestra **una sola vez** en la consola del servidor, en un recuadro, la
+primera vez que arranca el sistema: anótalo y guárdalo en un lugar seguro, porque quien lo
+tenga puede cambiar la contraseña de cualquier cuenta (incluida la del Administrador). Si lo
+pierdes, consúltalo en `backend/.codigo_maestro` desde el equipo del servidor, o bórralo y
+reinicia para generar uno nuevo. Para usar valores propios, defínelos en `.env` (Windows) o en
+el entorno. Los valores de ejemplo publicados en el repositorio (los de `.env.ejemplo` y el
+antiguo código del README) se ignoran aunque se copien a `.env`. No copies estos archivos a
+otros equipos ni los incluyas en capturas o entregas.
+
+**Sesiones.** El token del login caduca a las `SESION_HORAS` horas. **Cerrar sesión**
+(`POST /api/auth/logout`, que `menu.js` llama al pulsar «Cerrar sesión») invalida el token: si
+alguien lo copió, deja de funcionar (401). Cambiar la contraseña de una cuenta (desde Usuarios o
+con el código maestro) cierra todas las sesiones abiertas de esa cuenta. El mecanismo es un
+contador por usuario (`usuario.version_sesion`): cerrar sesión en un equipo cierra también las
+otras sesiones abiertas de esa misma cuenta.
+
+**Intentos de inicio de sesión.** Tras **5 intentos fallidos en 15 minutos** para una misma cuenta
+(su nombre de usuario y su correo cuentan juntos) el login responde «Demasiados intentos, espera
+unos minutos.» aunque luego se escriba la contraseña correcta, hasta que pasen 15 minutos desde
+el primero de esos intentos. Un login correcto o una recuperación con código maestro reinician el
+conteo. El conteo vive en la memoria del servidor: reiniciarlo lo borra. El login nunca revela
+qué falló (usuario inexistente, contraseña incorrecta o demasiado corta dan el mismo mensaje).
+
+**Bitácora de seguridad.** Además de `SESION_INICIADA`: `SESION_FALLIDA` (cada intento fallido,
+con el número de intento), `SESION_BLOQUEADA`, `SESION_CERRADA`, `RECUPERACION_CONTRASENA` y
+`RECUPERACION_FALLIDA` (con el motivo). Nunca se guardan la contraseña ni el código intentados. La
+bitácora exige un usuario: si el intento es con un usuario que no existe, se anota en el primer
+Administrador y el detalle dice «cuenta inexistente '…'».
+
 ---
 
 ## 9. Roles y permisos
@@ -516,9 +557,12 @@ se prueban con Node si está instalado (si no, esas comprobaciones se omiten).
 | `prueba_caja_sin_backend.py` | Caja sin catálogo simulado: sin backend avisa y no permite cobrar. |
 | `prueba_caja_stock_factura.py` | Límite de la comanda según el stock compartido (validar-comanda, RF 7, 7.1). |
 | `prueba_capas.py` | Separación por capas: controladores sin acceso directo a la BD, servicios sin FastAPI, mismas URLs, merma previsualizada sin costo para el Cajero, nivel_alerta del backend. |
+| `prueba_caducidad_recepcion.py` | La columna Caducidad de la tabla de lotes de Recepción muestra «No perecedero» (nunca «null») para insumos no perecederos. |
 | `prueba_catalogos_estado.py` | Editar, desactivar/activar y eliminar insumos y productos. |
 | `prueba_categorias_caja.py` | Pestañas de Caja generadas con las categorías de los productos activos (Panadería y Repostería aparecen y se venden); nombres escapados. |
+| `prueba_clave_sesion.py` | Sin `SECRET_KEY` se genera una clave aleatoria en `backend/.clave_sesion` (0600) y se reutiliza; un token firmado con la clave fija antigua → 401. |
 | `prueba_cobro_rapido.py` | Venta de un producto en 3 toques con pago exacto, tarjeta o billete; sin `alert()`; Enter y doble toque (RF 16). |
+| `prueba_codigo_maestro.py` | Sin `CODIGO_MAESTRO` se genera uno aleatorio, se muestra una sola vez y se reutiliza; el código antiguo publicado ya no sirve; cada recuperación (exitosa o fallida) queda en bitácora. |
 | `prueba_confirmaciones.py` | Diálogo Sí/No único en eliminar, cancelar, devolver y desactivar; "Desactivar" cuando no se puede eliminar (RF 14). |
 | `prueba_contrasenas.py` | Contraseña solo con letras y números, mínimo 8, en alta, edición y recuperación (RF 1.1). |
 | `prueba_corte_bloquea_cobro.py` | Con el corte del día cerrado, el cobro se bloquea (409 «El corte de hoy ya se cerró», sin venta ni descuento); Caja deshabilita Cobrar y muestra el aviso; el corte de ayer no afecta hoy. |
@@ -526,8 +570,11 @@ se prueban con Node si está instalado (si no, esas comprobaciones se omiten).
 | `prueba_devolucion_parcial.py` | Devolución de productos específicos (con lote caducado a merma), cancelación posterior, tarjetas del historial y corte de caja por el Cajero (RF 9). |
 | `prueba_dialogos_insumos.py` | Insumo usado en productos activos: Eliminar y Desactivar solo informan y listan los productos (sin ofrecer Desactivar); «Esta acción no se puede deshacer» solo en acciones irreversibles (diálogo real de `menu.js`). |
 | `prueba_errores_sesion.py` | Mensajes de error y cierre de sesión. |
+| `prueba_intentos_login.py` | 5 intentos fallidos por cuenta en 15 min → 429 «Demasiados intentos, espera unos minutos.»; vence a los 15 min; bitácora `SESION_FALLIDA` / `SESION_BLOQUEADA`. |
 | `prueba_inventario_vigente.py` | Inventario, Caducidades, Panel y Caja muestran la misma existencia vigente tras cada movimiento; semáforo en tiempo real (RF 8, 10). |
 | `prueba_limites.py` | Máximos de monto recibido, cantidades de recepción, precio, costo, factor, mínimo, receta, cantidad y total de venta, efectivo del corte y costos calculados (400 legible, NaN/Infinity incluidos, nunca 500; corrida también contra MySQL estricto). |
+| `prueba_login_contrasena_corta.py` | Contraseña corta en el login = contraseña incorrecta, sin mencionar la regla de 8 caracteres (CP-INT-05). |
+| `prueba_logout.py` | Tras `POST /api/auth/logout` el token anterior → 401 (CP-FUN-20); cambiar la contraseña cierra las sesiones anteriores; `menu.js` llama al logout. |
 | `prueba_lote.py` | Campo Lote en Recepción: obligatorio, formato, único por insumo y visible en todas las pantallas y reportes (RF 4). |
 | `prueba_merma_sin_costo_cajero.py` | `POST /api/almacen/mermas` no devuelve el costo al Cajero (RF 11.2); el Administrador sí lo recibe; ninguna respuesta del Cajero trae claves de costo. |
 | `prueba_migraciones.py` | Migraciones sobre una base con el esquema anterior: idempotentes y el sistema funciona después. |
@@ -540,6 +587,8 @@ se prueban con Node si está instalado (si no, esas comprobaciones se omiten).
 | `prueba_reiniciar.py` | `preparar.py reiniciar` sobre una base con datos viejos: pide SI, respaldo previo, seed nuevo (Panqué y sus 4 insumos, sin insumos duplicados) y no borra respaldos existentes. |
 | `prueba_reportes.py` | Reportes PDF y CSV de ventas, consumo y mermas (RF 12). |
 | `prueba_respaldos.py` | Respaldo diario programado, recuperación al arrancar, sin duplicados, unidad externa, retención de 30 días, folio y endpoint de estado (RF 21). |
+| `prueba_respaldos_texto.py` | La pantalla de Respaldos no usa términos técnicos (.SQL, tablas). |
+| `prueba_semaforo_umbrales.py` | Semáforo con el porcentaje sin redondear: 2500/2499 → amarillo, 120 % exacto → amarillo, 2500/2079 (120.25 %) → verde. |
 | `prueba_seed.py` | Datos iniciales: un insumo por concepto, Panqué de mantequilla, recetas coherentes y ventas reales. |
 | `prueba_stock_insuficiente.py` | Cobro con stock insuficiente -> 409 sin efectos; cobros simultáneos sin vender de más (SQLite y MySQL); "Ajustar comanda" (RF 7). |
 | `prueba_unidad_base_insumo.py` | La unidad base de un insumo con lotes, recetas o movimientos no se puede cambiar (409 que sugiere crear un insumo nuevo); selector deshabilitado en `insumos.js`. |
