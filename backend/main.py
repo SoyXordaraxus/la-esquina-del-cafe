@@ -8,7 +8,7 @@ from fastapi.staticfiles import StaticFiles
 from database import SessionLocal, engine
 from migraciones import aplicar_migraciones
 from services.errores import ErrorNegocio
-from routes import auth_tableros, ventas, recepcion, caducidades, mermas, catalogos, usuarios, reportes_admin
+from routes import auth, panel, inventario, ventas, recepcion, caducidades, mermas, catalogos, usuarios, reportes_admin
 from services import respaldos
 
 logging.basicConfig(level=logging.WARNING, format="%(levelname)s:     %(name)s - %(message)s")
@@ -43,7 +43,9 @@ async def no_cachear_html(request: Request, call_next):
     return respuesta
 
 
-app.include_router(auth_tableros.router)
+app.include_router(auth.router)
+app.include_router(panel.router)
+app.include_router(inventario.router)
 app.include_router(ventas.router)
 app.include_router(recepcion.router)
 app.include_router(caducidades.router)

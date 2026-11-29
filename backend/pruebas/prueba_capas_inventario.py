@@ -107,6 +107,12 @@ res = c.get("/api/almacen/caducidades/resumen", headers=K).json()
 ok(res["alertas"] == sum(1 for l in todos if l["nivel_alerta"] != "ninguno")
    and res["caducados"] == sum(1 for l in todos if l["nivel_alerta"] == "caducado"), f"el badge usa el mismo nivel_alerta: {res}")
 
+alertas_panel = c.get("/api/dashboard/resumen", headers=A).json()["alertas"]
+por_lote = {l["id_lote"]: l["nivel_alerta"] for l in todos}
+ok(all("nivel_alerta" in a for a in alertas_panel)
+   and all(a["nivel_alerta"] == por_lote[a["id_lote"]] for a in alertas_panel if a["accion"] != "Reabastecer"),
+   "el Panel usa el mismo nivel_alerta que Caducidades")
+
 print("== Frontend sin reglas de negocio")
 mermas_js = (RAIZ / "frontend" / "js" / "mermas.js").read_text(encoding="utf-8")
 cad_js = (RAIZ / "frontend" / "js" / "caducidades.js").read_text(encoding="utf-8")
@@ -118,9 +124,11 @@ print("== Capas: rutas por módulo y controladores delgados")
 rutas = RAIZ / "backend" / "routes"
 ok(not (rutas / "almacen.py").exists() and all((rutas / f).exists() for f in ("recepcion.py", "caducidades.py", "mermas.py")),
    "almacen.py se dividió en recepcion.py, caducidades.py y mermas.py")
-for archivo in ("recepcion.py", "caducidades.py", "mermas.py"):
+ok(not (rutas / "auth_tableros.py").exists() and all((rutas / f).exists() for f in ("auth.py", "panel.py", "inventario.py")),
+   "auth_tableros.py se dividió en auth.py, panel.py e inventario.py")
+for archivo in ("recepcion.py", "caducidades.py", "mermas.py", "catalogos.py", "usuarios.py", "auth.py", "panel.py", "inventario.py"):
     t = (rutas / archivo).read_text(encoding="utf-8")
-    ok("db.query(" not in t and "db.add(" not in t and "commit()" not in t and "inventario_service." in t,
+    ok("db.query(" not in t and "db.add(" not in t and "commit()" not in t and "_service" in t,
        f"{archivo}: sin consultas ni escrituras directas a la BD (llama al servicio)")
 openapi = c.get("/openapi.json").json()["paths"]
 esperadas = ["/api/almacen/catalogos", "/api/almacen/recepcion", "/api/almacen/lotes", "/api/almacen/caducidades/resumen",

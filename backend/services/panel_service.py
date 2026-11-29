@@ -1,48 +1,24 @@
-import hmac
-import os
-from datetime import date, timedelta
-from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
-from sqlalchemy.orm import Session
+"""
+Servicio del Panel principal y del Semáforo de inventario (capa de Servicios, Diseño v2.1 Fig. 1).
+
+  - resumen_dia(): ventas y tickets del día (netos de devoluciones, RF 9), mermas del mes y
+    alertas de existencias (RF 10) y de caducidad (RF 6.1) con su destino y nivel_alerta.
+  - inventario_semaforo(): existencia vigente contra el mínimo (RF 10, RF 10.1).
+Solo lectura: no escribe en la base.
+"""
+from datetime import timedelta
+
 from sqlalchemy import func
+from sqlalchemy.orm import Session
 
-from database import get_db
-from models import Usuario, Insumo, LoteInsumo, Venta, Merma
-from services import usuario_service
-from services.contrasenas import MENSAJE_POLITICA, cumple_politica, hashear, necesita_rehash, verificar
-from services.sesion import crear_token, requiere_admin, rol_normalizado
+from models import Insumo, LoteInsumo, Merma, Venta
 from services.estados import LOTE_CADUCADO
-from services.inventario_service import codigo_insumo, estado_lote, existencias_vigentes, lotes_vigentes
-from services.tiempo import NOMBRE_ZONA, hoy_local, rango_utc
+from services.inventario_service import (
+    DIAS_ALERTA_PREVENTIVA, DIAS_ALERTA_URGENTE, NIVEL_CADUCADO, NIVEL_PREVENTIVO, NIVEL_URGENTE,
+    codigo_insumo, estado_lote, existencias_vigentes, lotes_vigentes,
+)
+from services.tiempo import hoy_local, rango_utc
 from services.venta_service import total_neto
-
-router = APIRouter(prefix="/api", tags=["Auth y Tableros"])
-
-
-
-class LoginSchema(BaseModel):
-    usuario: str
-    contrasena: str
-
-
-class RecuperarContrasenaSchema(BaseModel):
-    usuario: str = Field(..., min_length=1)
-    codigo_maestro: str = Field(..., min_length=1)
-    nueva_contrasena: str = Field(..., min_length=1)   # la política se valida en el endpoint
-
-
-# ==========================================
-# 0. INICIO DE SESIÓN Y RECUPERACIÓN (RF 1, RF 1.1, RF 1.2, RF 13)
-# ==========================================
-@router.post("/auth/login")
-def iniciar_sesion(datos: LoginSchema, db: Session = Depends(get_db)):
-    return usuario_service.iniciar_sesion(db, datos.usuario, datos.contrasena)
-
-
-# Público (sin token), igual que el login.
-@router.post("/auth/recuperar")
-def recuperar_contrasena(datos: RecuperarContrasenaSchema, db: Session = Depends(get_db)):
-    return usuario_service.recuperar_contrasena(db, datos.usuario, datos.codigo_maestro, datos.nueva_contrasena)
 
 
 # ==========================================
@@ -51,10 +27,9 @@ def recuperar_contrasena(datos: RecuperarContrasenaSchema, db: Session = Depends
 # botón de Acciones): Reabastecer -> recepcion.html?insumo=, Registrar merma ->
 # mermas.html?lote=, Ver lote -> caducidades.html?lote=. Solo Administrador.
 # ==========================================
-@router.get("/dashboard/resumen", dependencies=[Depends(requiere_admin)])
-def obtener_resumen_dia(db: Session = Depends(get_db)):
+def resumen_dia(db: Session) -> dict:
     hoy = hoy_local()
-    limite_caducidad = hoy + timedelta(days=5)  # RF 6.1: alertas hasta 5 días
+    limite_caducidad = hoy + timedelta(days=DIAS_ALERTA_PREVENTIVA)  # RF 6.1: alertas hasta 5 días
 
     # Día y mes de calendario del negocio, convertidos a UTC para comparar
     inicio_dia, fin_dia = rango_utc(hoy)
@@ -95,6 +70,7 @@ def obtener_resumen_dia(db: Session = Depends(get_db)):
                 "cantidad_restante": f"{stock_total:g} {ins.unidad_medida}",
                 "estado": "Stock bajo",
                 "estado_tipo": "rojo",
+                "nivel_alerta": "stock_bajo",
                 "accion": "Reabastecer"
             })
 
@@ -135,9 +111,10 @@ def obtener_resumen_dia(db: Session = Depends(get_db)):
                 "cantidad_restante": f"{float(lote.cantidad_disponible):g} {ins.unidad_medida}",
                 "estado": "Caducado",
                 "estado_tipo": "rojo",
+                "nivel_alerta": NIVEL_CADUCADO,
                 "accion": "Registrar merma"
             })
-        elif dias <= 3:
+        elif dias <= DIAS_ALERTA_URGENTE:
             texto_venc = "Vence hoy" if dias == 0 else ("Vence mañana" if dias == 1 else f"Vence en {dias} días")
             alertas.append({
                 "id_insumo": ins.id_insumo,
@@ -150,6 +127,7 @@ def obtener_resumen_dia(db: Session = Depends(get_db)):
                 "cantidad_restante": f"{float(lote.cantidad_disponible):g} {ins.unidad_medida}",
                 "estado": "Urgente",
                 "estado_tipo": "rojo",
+                "nivel_alerta": NIVEL_URGENTE,
                 "accion": "Ver lote"
             })
         else:
@@ -164,6 +142,7 @@ def obtener_resumen_dia(db: Session = Depends(get_db)):
                 "cantidad_restante": f"{float(lote.cantidad_disponible):g} {ins.unidad_medida}",
                 "estado": "Por vencer",
                 "estado_tipo": "amarillo",
+                "nivel_alerta": NIVEL_PREVENTIVO,
                 "accion": "Ver lote"
             })
 
@@ -194,8 +173,7 @@ def calcular_estado_semaforo(existencia_actual: float, existencia_minima: float)
         return {"color": "rojo", "etiqueta": "Existencias críticas", "porcentaje": porcentaje}
 
 
-@router.get("/inventario/semaforo", dependencies=[Depends(requiere_admin)])
-def obtener_inventario_semaforo(db: Session = Depends(get_db)):
+def inventario_semaforo(db: Session) -> dict:
     hoy = hoy_local()
     insumos = db.query(Insumo).filter(Insumo.estado == "Activo").all()
 
