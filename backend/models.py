@@ -13,6 +13,8 @@ class Usuario(Base):
     rol = Column(String(30), nullable=False)
     estado = Column(String(20), default="Activo")
     fecha_registro = Column(TIMESTAMP, server_default=func.now(), default=ahora_utc)
+    # Sube al cerrar sesión o cambiar la contraseña: los tokens con otra versión dejan de valer
+    version_sesion = Column(Integer, nullable=False, default=0, server_default="0")
 
 class Proveedor(Base):
     __tablename__ = "proveedor"

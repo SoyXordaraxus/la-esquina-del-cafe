@@ -182,3 +182,30 @@ Rama `fix/bugs-exploratorios`, un commit y una prueba automática por punto.
 | 14 | Productos aceptaba nombres repetidos ("latte", "  LATTE "). | Mismo criterio que insumos, ahora para los dos: nombre con espacios colapsados y comparación sin distinguir mayúsculas (en Python, porque `LOWER()` de SQLite no convierte acentos: "AZÚCAR" ya no pasa); 400 con el nombre existente. | `prueba_nombres_duplicados.py` |
 | 15 | Se aceptaba un nombre de usuario igual al correo de otra cuenta (login ambiguo) y cualquier rol desconocido se guardaba como Cajero. | Nombre de usuario sin «@» (400) y correo distinto del nombre de usuario de otra cuenta (409); las cuentas antiguas con «@» conservan su nombre. Rol solo Administrador o Cajero (400). Mismas reglas en `usuarios.js`. | `prueba_usuarios_nombre_rol.py` |
 | 16 | `POST /api/almacen/mermas` devolvía `costo_perdida` aunque registrara un Cajero (RF 11.2). | El costo solo va en la respuesta al Administrador; la merma se sigue guardando con su costo. | `prueba_merma_sin_costo_cajero.py` (revisa recursivamente que ninguna respuesta del Cajero traiga costos) |
+
+---
+
+## 6. Verificación de seguridad y detalles sobre `main`
+
+Rama `fix/seguridad-y-detalles`, un commit y una prueba automática por punto. La configuración
+resultante está documentada en el README, sección 8 «Seguridad».
+
+| # | Hallazgo | Corrección | Prueba |
+|---|---|---|---|
+| 1 | Sin `SECRET_KEY` los tokens se firmaban con una clave fija publicada en el repositorio: cualquiera podía fabricar un token de Administrador. | Sin la variable se genera una clave aleatoria (`secrets.token_urlsafe(48)`) en el primer arranque, se guarda en `backend/.clave_sesion` (0600, ignorado por git) y se reutiliza. Nunca hay una clave fija; los valores de ejemplo publicados se ignoran aunque se copien a `.env`. | `prueba_clave_sesion.py` (token firmado con la clave antigua → 401) |
+| 2 | El código maestro por omisión `CAFE-MAESTRO-2026` estaba en README y `.env.ejemplo` y permitía cambiar la contraseña del Administrador desde el login. | Sin `CODIGO_MAESTRO` se genera uno aleatorio en el primer arranque, se guarda en `backend/.codigo_maestro` (0600, ignorado por git) y se muestra una sola vez en la consola con instrucciones. README y `.env.ejemplo` solo traen un ejemplo ficticio comentado, que además se ignora. Bitácora `RECUPERACION_CONTRASENA` / `RECUPERACION_FALLIDA` (con el motivo) en cada intento. | `prueba_codigo_maestro.py` |
+| 3 | Cerrar sesión solo borraba el token del navegador: un token copiado seguía valiendo hasta caducar (**CP-FUN-20**). | `POST /api/auth/logout` y `usuario.version_sesion` (con migración y en `estructura.sql`): cada token lleva la versión y cerrar sesión la sube, así que el token anterior → 401. Cambiar la contraseña (edición o recuperación) también la sube. `menu.js` llama al logout (`keepalive`). Bitácora `SESION_CERRADA`. | `prueba_logout.py` |
+| 4 | El login no limitaba los intentos fallidos ni los registraba. | 5 intentos fallidos por cuenta en 15 min → 429 «Demasiados intentos, espera unos minutos.» (aunque luego se escriba la contraseña correcta). Bitácora `SESION_FALLIDA` en cada fallo y `SESION_BLOQUEADA` al llegar al límite. | `prueba_intentos_login.py` |
+| 5 | La columna Caducidad de Recepción mostraba «null» en los insumos no perecederos. | Muestra «No perecedero». | `prueba_caducidad_recepcion.py` |
+| 6 | El semáforo redondeaba el porcentaje antes de clasificar (100.04 % salía rojo; 120.25 %, amarillo). | Clasifica con el porcentaje exacto (Decimal) y redondea solo para mostrarlo. | `prueba_semaforo_umbrales.py` |
+| 7 | Con una contraseña corta el login respondía «contraseña de al menos 8 caracteres» y revelaba la regla (**CP-INT-05**). | Solo exige usuario y contraseña no vacíos; una contraseña corta da «Usuario o contraseña incorrectos.» y cuenta como intento fallido. Sin `minlength` en el campo del login. | `prueba_login_contrasena_corta.py` |
+| 8 | Respaldos decía «formato .SQL» y «14 tablas». | «Guarda una copia completa de la información del sistema…»; el botón «Descargar .SQL» pasa a «Descargar copia». | `prueba_respaldos_texto.py` |
+
+**Verificación con MySQL 8** (`./iniciar.sh mysql` sobre una base existente con el esquema
+anterior, sin `usuario.version_sesion`): el primer arranque aplicó las migraciones pendientes,
+entre ellas `usuario.version_sesion: columna agregada` (`INT NOT NULL DEFAULT 0`, 0 en las
+cuentas existentes). El login respondió 200 para el Administrador y el Cajero, y un token usado
+después de `POST /api/auth/logout` respondió 401 (`version_sesion` pasó de 0 a 1). El segundo
+arranque no volvió a aplicar ninguna migración ni dio errores, generó la clave de sesión y el
+código maestro y mostró el código una sola vez en la consola. «Olvidé mi contraseña» también
+tiene límite de intentos, con un conteo aparte del login (`prueba_intentos_recuperacion.py`).

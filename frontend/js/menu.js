@@ -185,6 +185,16 @@ function mostrarConfirmacion({ titulo = "Confirmar acción", mensaje = "¿Está 
 
 /* ---------- Sesión ---------- */
 function cerrarSesion() {
+  // Avisa al servidor para que el token deje de valer (POST /api/auth/logout). keepalive: la
+  // petición se completa aunque la página ya esté navegando a login.html.
+  const sesion = typeof leerSesion === "function" ? leerSesion() : null;
+  if (sesion && typeof API_BASE !== "undefined") {
+    try {
+      fetch(`${API_BASE}/api/auth/logout`, {
+        method: "POST", keepalive: true, headers: { Authorization: `Bearer ${sesion.token}` },
+      }).catch(() => { /* sin conexión: la sesión local se borra igual */ });
+    } catch (e) { /* nada */ }
+  }
   try { localStorage.removeItem(CLAVE_SESION); } catch (e) { /* nada */ }
   // replace: la pantalla actual no queda en el historial (el botón "Atrás" no regresa a ella)
   window.location.replace(PAGINA_LOGIN || "login.html");

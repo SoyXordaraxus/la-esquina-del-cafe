@@ -4,7 +4,6 @@ política de contraseñas (RF 1, RF 1.1, RF 14), inicio de sesión y recuperaci�
 código maestro (RF 1.2). Cada escritura va en una transacción con su bitácora.
 """
 import hmac
-import os
 import re
 from typing import Optional
 
@@ -14,13 +13,16 @@ from sqlalchemy.orm import Session
 from models import Usuario
 from services.bitacora import registrar_bitacora
 from services.contrasenas import MENSAJE_POLITICA, cumple_politica, hashear, necesita_rehash, verificar
-from services.errores import Conflicto, DatosInvalidos, NoAutorizado, NoEncontrado
-from services.sesion import crear_token, rol_normalizado
+from services import intentos_login
+from services.errores import Conflicto, DatosInvalidos, DemasiadosIntentos, ErrorNegocio, NoAutorizado, NoEncontrado
+from services.secretos import codigo_maestro
+from services.sesion import crear_token, invalidar_sesiones, rol_normalizado
 from services.tiempo import NOMBRE_ZONA, formato_local
 
 PATRON_CORREO = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
-# Código maestro del establecimiento para recuperar contraseñas sin correo (variable CODIGO_MAESTRO)
-CODIGO_MAESTRO_RECUPERACION = os.getenv("CODIGO_MAESTRO", "CAFE-MAESTRO-2026")
+# Código maestro del establecimiento para recuperar contraseñas sin correo: CODIGO_MAESTRO o,
+# si no está definido, uno aleatorio generado en el primer arranque (services/secretos.py).
+CODIGO_MAESTRO_RECUPERACION = codigo_maestro()
 
 
 class CredencialesInvalidas(NoAutorizado):
@@ -183,6 +185,7 @@ def editar_usuario(db: Session, id_admin: int, id_usuario: int, nombre_usuario: 
         if contrasena:   # vacía = conservar la actual; con espacios no cumple la política
             validar_politica(contrasena)
             usr.contrasena = hashear(contrasena)
+            invalidar_sesiones(usr)   # las sesiones abiertas con la contraseña anterior se cierran
 
         estado_anterior = usr.estado
         usr.nombre_usuario = nombre
@@ -203,14 +206,30 @@ def editar_usuario(db: Session, id_admin: int, id_usuario: int, nombre_usuario: 
 def iniciar_sesion(db: Session, usuario: str, contrasena: str) -> dict:
     user_input = (usuario or "").strip()
     pass_input = (contrasena or "").strip()
-    if not user_input or len(pass_input) < 8:
-        raise DatosInvalidos("Usuario requerido y contraseña de al menos 8 caracteres.")
+    # CP-INT-05: solo se exige que no estén vacíos. Una contraseña corta es una contraseña
+    # incorrecta más (mismo mensaje y mismo conteo de intentos): el login no revela la regla.
+    if not user_input or not pass_input:
+        raise DatosInvalidos("Escribe tu usuario y tu contraseña.")
 
     encontrado = _buscar_por_usuario_o_correo(db, user_input)
+    # El límite cuenta por cuenta (su nombre y su correo comparten conteo) o por texto si no existe
+    clave = f"id:{encontrado.id_usuario}" if encontrado else f"txt:{user_input.lower()}"
+    if intentos_login.esta_bloqueado(clave):
+        raise DemasiadosIntentos(intentos_login.MENSAJE_BLOQUEO)
     if not encontrado or not verificar(pass_input, encontrado.contrasena):
+        cuenta = f"'{encontrado.nombre_usuario}'" if encontrado else f"inexistente '{user_input[:60]}'"
+        fallos = intentos_login.registrar_fallo(clave)
+        _registrar_intento_fallido(db, encontrado, "SESION_FALLIDA",
+                                   f"Inicio de sesión fallido (usuario o contraseña incorrectos) para la cuenta {cuenta} "
+                                   f"(intento {fallos} de {intentos_login.MAX_INTENTOS} en 15 min)")
+        if fallos >= intentos_login.MAX_INTENTOS:
+            _registrar_intento_fallido(db, encontrado, "SESION_BLOQUEADA",
+                                       f"Inicio de sesión bloqueado 15 min para la cuenta {cuenta} "
+                                       f"por {fallos} intentos fallidos")
         raise CredencialesInvalidas("Usuario o contraseña incorrectos.")
     if (encontrado.estado or "").lower() != "activo":
         raise NoAutorizado("Esta cuenta está desactivada. Contacta al Administrador.")
+    intentos_login.limpiar(clave)
 
     rol_norm = rol_normalizado(encontrado.rol)   # contrato del frontend: "Administrador" | "Cajero"
     # Migra contraseñas antiguas en texto plano (o con menos iteraciones) al hash actual
@@ -229,25 +248,86 @@ def iniciar_sesion(db: Session, usuario: str, contrasena: str) -> dict:
     }
 
 
+def _id_para_bitacora(db: Session, encontrado: Optional[Usuario]) -> Optional[int]:
+    """
+    La bitácora exige un usuario: el intento se anota en la cuenta afectada; si el dato no
+    corresponde a ninguna cuenta, en el primer Administrador (el detalle lo aclara).
+    """
+    if encontrado is not None:
+        return encontrado.id_usuario
+    admin = (db.query(Usuario).filter(func.lower(Usuario.rol).like("%admin%"))
+             .order_by(Usuario.id_usuario.asc()).first())
+    return admin.id_usuario if admin else None
+
+
+def _registrar_intento_fallido(db: Session, encontrado: Optional[Usuario], accion: str, detalle: str) -> None:
+    """Bitácora de un intento rechazado; se guarda aunque la operación falle. Nunca falla."""
+    try:
+        db.rollback()
+        id_usuario = _id_para_bitacora(db, encontrado)
+        if id_usuario is not None:
+            registrar_bitacora(db, id_usuario, accion, detalle)
+            db.commit()
+    except Exception:
+        db.rollback()
+
+
+def cerrar_sesion(db: Session, usuario: Usuario) -> dict:
+    """POST /api/auth/logout: el token actual (y cualquier otro de este usuario) deja de valer."""
+    try:
+        invalidar_sesiones(usuario)
+        registrar_bitacora(db, usuario.id_usuario, "SESION_CERRADA", "Cierre de sesión")
+        db.commit()
+        return {"mensaje": "Sesión cerrada."}
+    except Exception:
+        db.rollback()
+        raise
+
+
 def recuperar_contrasena(db: Session, usuario: str, codigo_maestro: str, nueva_contrasena: str) -> dict:
-    """El 403 por código incorrecto no es "sesión vencida" (config.js solo cierra sesión con 401)."""
-    codigo = (codigo_maestro or "").strip().encode("utf-8")
-    if not hmac.compare_digest(codigo, CODIGO_MAESTRO_RECUPERACION.encode("utf-8")):
-        raise NoAutorizado("El Código Maestro de recuperación es incorrecto.")
-
+    """
+    El 403 por código incorrecto no es "sesión vencida" (config.js solo cierra sesión con 401).
+    Cada intento queda en la bitácora: RECUPERACION_CONTRASENA si se cambió y
+    RECUPERACION_FALLIDA con el motivo si no (nunca se anota el código ni la contraseña).
+    Límite: 5 fallos por cuenta en 15 min -> 429 y RECUPERACION_BLOQUEADA (conteo "rec:",
+    independiente del de inicio de sesión).
+    """
     user_input = (usuario or "").strip()
-    nueva_pass = nueva_contrasena or ""   # sin strip: los espacios no cumplen la política (RF 1.1)
-    if not user_input:
-        raise DatosInvalidos("Escribe tu usuario o correo.")
-    validar_politica(nueva_pass)
+    encontrado = _buscar_por_usuario_o_correo(db, user_input) if user_input else None
+    cuenta = f"'{encontrado.nombre_usuario}'" if encontrado else f"inexistente '{user_input[:60]}'"
+    # Mismo límite que el login (5 fallos en 15 min) con un conteo aparte: "rec:" no se mezcla con "id:"/"txt:"
+    clave = f"rec:id:{encontrado.id_usuario}" if encontrado else f"rec:txt:{user_input.lower()}"
+    if intentos_login.esta_bloqueado(clave):
+        raise DemasiadosIntentos(intentos_login.MENSAJE_BLOQUEO)
+    try:
+        codigo = (codigo_maestro or "").strip().encode("utf-8")
+        if not hmac.compare_digest(codigo, CODIGO_MAESTRO_RECUPERACION.encode("utf-8")):
+            raise NoAutorizado("El Código Maestro de recuperación es incorrecto.")
 
-    encontrado = _buscar_por_usuario_o_correo(db, user_input)
-    if not encontrado:
-        raise NoEncontrado("No se encontró ningún usuario o correo registrado con ese dato.")
-    if (encontrado.estado or "").lower() != "activo":
-        raise NoAutorizado("Esta cuenta está desactivada. Contacta al Administrador.")
+        nueva_pass = nueva_contrasena or ""   # sin strip: los espacios no cumplen la política (RF 1.1)
+        if not user_input:
+            raise DatosInvalidos("Escribe tu usuario o correo.")
+        validar_politica(nueva_pass)
+
+        if not encontrado:
+            raise NoEncontrado("No se encontró ningún usuario o correo registrado con ese dato.")
+        if (encontrado.estado or "").lower() != "activo":
+            raise NoAutorizado("Esta cuenta está desactivada. Contacta al Administrador.")
+    except ErrorNegocio as error:
+        fallos = intentos_login.registrar_fallo(clave)
+        _registrar_intento_fallido(db, encontrado, "RECUPERACION_FALLIDA",
+                                   f"Intento de recuperación de contraseña rechazado para la cuenta {cuenta} "
+                                   f"(intento {fallos} de {intentos_login.MAX_INTENTOS}): {error.mensaje}")
+        if fallos >= intentos_login.MAX_INTENTOS:
+            _registrar_intento_fallido(db, encontrado, "RECUPERACION_BLOQUEADA",
+                                       f"Recuperación de contraseña bloqueada 15 min para la cuenta {cuenta} "
+                                       f"por {fallos} intentos fallidos")
+        raise
 
     encontrado.contrasena = hashear(nueva_pass)
+    invalidar_sesiones(encontrado)   # quien tuviera una sesión abierta con la contraseña anterior la pierde
+    intentos_login.limpiar(f"id:{encontrado.id_usuario}")   # con la contraseña nueva ya puede entrar
+    intentos_login.limpiar(clave)
     registrar_bitacora(db, encontrado.id_usuario, "RECUPERACION_CONTRASENA",
                        f"Restablecimiento local de contraseña mediante Código Maestro para '{encontrado.nombre_usuario}'.")
     db.commit()

@@ -26,6 +26,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 import seed  # noqa: E402
 from database import SessionLocal  # noqa: E402
 from main import app  # noqa: E402
+from services.usuario_service import CODIGO_MAESTRO_RECUPERACION as CODIGO  # noqa: E402
 from models import Usuario  # noqa: E402
 from services.contrasenas import MENSAJE_POLITICA, cumple_politica, hashear  # noqa: E402
 
@@ -80,9 +81,9 @@ ok(r.status_code == 200 and c.post("/api/auth/login", json={"usuario": "nueva@x.
 
 print("== Recuperación con código maestro")
 for pwd in ("Ar3c7%dY", "Cafe 2026", "Café2026", "abcdefgh"):
-    r = c.post("/api/auth/recuperar", json={"usuario": "nueva@x.mx", "codigo_maestro": "CAFE-MAESTRO-2026", "nueva_contrasena": pwd})
+    r = c.post("/api/auth/recuperar", json={"usuario": "nueva@x.mx", "codigo_maestro": CODIGO, "nueva_contrasena": pwd})
     ok(r.status_code == 400 and r.json()["detail"] == MENSAJE, f"recuperar con «{pwd}» -> {r.status_code}")
-r = c.post("/api/auth/recuperar", json={"usuario": "nueva@x.mx", "codigo_maestro": "CAFE-MAESTRO-2026", "nueva_contrasena": "Cafe2026"})
+r = c.post("/api/auth/recuperar", json={"usuario": "nueva@x.mx", "codigo_maestro": CODIGO, "nueva_contrasena": "Cafe2026"})
 ok(r.status_code == 200, "recuperar con «Cafe2026» -> 200")
 
 print("== Las contraseñas ya guardadas no se invalidan")

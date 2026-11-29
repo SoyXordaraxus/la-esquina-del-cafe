@@ -49,7 +49,7 @@ async function cargarRespaldos() {
       <td><span class="badge ${r.externa ? "badge-verde" : "badge-gris"}">${escaparHtml(r.ubicacion)}</span></td>
       <td>${escaparHtml(r.tamano)}</td>
       <td>
-        <a href="${conToken(`${API_BKP}/descargar/${encodeURIComponent(r.archivo)}`)}" class="btn btn-secundario">Descargar .SQL</a>
+        <a href="${conToken(`${API_BKP}/descargar/${encodeURIComponent(r.archivo)}`)}" class="btn btn-secundario">Descargar copia</a>
       </td>
     </tr>
   `).join("");

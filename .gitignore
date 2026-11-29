@@ -9,3 +9,7 @@ backend/backups/
 PLAN_*
 RESUMEN_*
 PROMPT_MAESTRO_correcciones.md
+
+# Secretos locales generados al arrancar (clave de sesión y código maestro)
+backend/.clave_sesion
+backend/.codigo_maestro

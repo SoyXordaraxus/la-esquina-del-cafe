@@ -138,6 +138,7 @@ const MENSAJES_POR_ESTADO = {
   404: "No se encontró el recurso solicitado.",
   409: "El registro ya existe o entra en conflicto con otro.",
   422: "Revisa los datos del formulario.",
+  429: "Demasiados intentos, espera unos minutos.",
   500: "Error interno del servidor. Intenta de nuevo.",
 };
 
