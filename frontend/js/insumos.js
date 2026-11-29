@@ -174,8 +174,7 @@ function renderizarInsumos() {
       <td>1 ${escaparHtml(i.unidad_compra)} = ${i.factor_conversion} ${escaparHtml(i.unidad_medida)}</td>
       <td>${i.minimo_reposicion} ${escaparHtml(i.unidad_medida)}</td>
       <td>${i.estado === "Activo" ? '<span class="badge badge-verde">Activo</span>' : '<span class="badge badge-rojo">Inactivo</span>'}</td>
-      <td class="acciones-fila">${botonesInsumo(i)}
-      </td>
+      <td class="acciones-fila"><div class="acciones-botones">${botonesInsumo(i)}</div></td>
     </tr>
   `).join("");
 }

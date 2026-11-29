@@ -16,11 +16,13 @@
     }
     .kpis-prod {
       display: grid;
-      grid-template-columns: repeat(3, 1fr);
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
       gap: 14px;
       margin-bottom: 18px;
     }
     .kpi-mini {
+      min-width: 0;
+      overflow-wrap: anywhere;
       background: #fff;
       border: 1px solid var(--borde, #e5ddd3);
       border-radius: 12px;
@@ -48,7 +50,7 @@
     }
     .renglon-receta {
       display: grid;
-      grid-template-columns: 2fr 1fr 54px auto;
+      grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) 54px auto;
       gap: 8px;
       align-items: center;
       margin-bottom: 8px;
@@ -118,7 +120,7 @@
             </div>
           </div>
 
-          <div style="overflow-x:auto;">
+          <div class="tabla-contenedor">
             <table>
               <thead>
                 <tr>

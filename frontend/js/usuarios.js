@@ -112,12 +112,12 @@ async function cargarUsuarios() {
       <td>${escaparHtml(u.rol)}</td>
       <td>${u.estado === "Activo" ? '<span class="badge badge-verde">Activo</span>' : '<span class="badge badge-rojo">Inactivo</span>'}</td>
       <td>${escaparHtml(u.fecha_registro)}</td>
-      <td style="white-space:nowrap;">
+      <td><div class="acciones-botones">
         <button type="button" class="btn btn-secundario" onclick="abrirEditarUsuario(${u.id_usuario})">Editar</button>
         <button type="button" class="btn ${u.estado === "Activo" ? "btn-peligro" : "btn-secundario"}" onclick="alternarEstadoUsuario(${u.id_usuario})">
           ${u.estado === "Activo" ? "Desactivar" : "Activar"}
         </button>
-      </td>
+      </div></td>
     </tr>
   `).join("");
 }

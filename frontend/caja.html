@@ -190,7 +190,8 @@
     }
     .radios-pago {
       display: flex;
-      gap: 20px;
+      flex-wrap: wrap;
+      gap: 8px 20px;
       margin: 8px 0 14px 0;
     }
     .radios-pago label {
@@ -217,7 +218,7 @@
     }
 
     @media (max-width: 900px) {
-      .caja-layout { grid-template-columns: 1fr; }
+      .caja-layout { grid-template-columns: minmax(0, 1fr); }
       .productos-grid { grid-template-columns: repeat(2, 1fr); }
     }
   </style>
@@ -253,7 +254,7 @@
           <aside class="panel-comanda">
             <h2>Comanda</h2>
 
-            <div class="tabla-comanda-wrap">
+            <div class="tabla-comanda-wrap tabla-contenedor">
               <table class="tabla-comanda">
                 <thead>
                   <tr>

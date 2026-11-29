@@ -203,8 +203,7 @@ function renderizarProductos() {
       <td>$${Number(p.precio_venta).toFixed(2)}</td>
       <td>${p.estado === "activo" ? '<span class="badge badge-verde">Activo</span>' : '<span class="badge badge-gris">Inactivo</span>'}</td>
       <td>${p.total_insumos} ${p.total_insumos === 1 ? "insumo" : "insumos"}</td>
-      <td class="acciones-fila">${botonesProducto(p)}
-      </td>
+      <td class="acciones-fila"><div class="acciones-botones">${botonesProducto(p)}</div></td>
     </tr>
   `).join("");
 }

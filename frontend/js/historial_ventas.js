@@ -155,7 +155,7 @@ async function cargarVentas(fecha) {
         <td>${escaparHtml(v.forma_pago)}</td>
         <td class="total">${dinero(v.total)}${neto}</td>
         <td>${badge}</td>
-        <td><div class="acciones">
+        <td><div class="acciones acciones-botones">
           <button type="button" class="btn btn-secundario" onclick="verDetalle(${v.id_venta})">Ver</button>
           ${acciones}
         </div></td>

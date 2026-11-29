@@ -22,7 +22,7 @@
         <!-- Formulario de registro -->
         <div class="tarjeta" style="background:#fff; padding:20px; border-radius:12px; border:1px solid #e6dfd5; margin-bottom:24px;">
           <h2 style="margin-top:0; font-size:1.1rem;">Nueva entrada de lote</h2>
-          <form id="form-recepcion" style="display:grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap:16px; align-items:end;">
+          <form id="form-recepcion" style="display:grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap:16px; align-items:end;">
             <div>
               <label for="rec-insumo" style="display:block; font-weight:600; margin-bottom:6px;">Insumo *</label>
               <select id="rec-insumo" required style="width:100%; padding:10px; border-radius:8px; border:1px solid #d6cec2;"></select>
@@ -87,7 +87,7 @@
         <!-- Tabla de lotes recientes -->
         <div class="tarjeta" style="background:#fff; padding:20px; border-radius:12px; border:1px solid #e6dfd5;">
           <h2 style="margin-top:0; font-size:1.1rem;">Lotes registrados en almacén (PEPS)</h2>
-          <div style="overflow-x:auto;">
+          <div class="tabla-contenedor">
             <table style="width:100%; border-collapse:collapse; text-align:left;">
               <thead>
                 <tr style="border-bottom:2px solid #e6dfd5; color:#5c4d3c;">
