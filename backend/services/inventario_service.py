@@ -531,7 +531,11 @@ def registrar_merma(db: Session, usuario: Usuario, id_lote: int, cantidad: float
                            f"{ins.nombre if ins else 'Insumo'} · -{cantidad:g} {ins.unidad_medida if ins else ''} · "
                            f"Lote {lote.codigo_lote} · {motivo}")
         db.commit()
-        return {"mensaje": "Merma registrada y descontada del lote.", "costo_perdida": costo_perdida}
+        respuesta = {"mensaje": "Merma registrada y descontada del lote."}
+        # RF 11.2: el monto de la pérdida solo viaja al Administrador (el Cajero no ve costos)
+        if es_administrador(usuario):
+            respuesta["costo_perdida"] = costo_perdida
+        return respuesta
     except Exception:
         db.rollback()
         raise
