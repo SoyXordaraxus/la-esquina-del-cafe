@@ -77,7 +77,10 @@ se usa desde el navegador.
   Administrador lo consulta (y también puede cerrarlo) desde Ventas. Efectivo esperado =
   ventas en efectivo − cancelaciones en efectivo − devoluciones en efectivo (por fecha de la
   venta); se captura el efectivo contado, se confirma Sí/No y se guarda la diferencia con el
-  responsable. Un corte por día.
+  responsable. **Un corte por día: una vez cerrado, el cobro de ese día queda bloqueado**
+  (Caja muestra "El corte de hoy ya se cerró" y deshabilita Cobrar; el API responde 409). Así el
+  efectivo contado siempre corresponde a todas las ventas del día. Se eligió esto en lugar de
+  varios cierres por día porque el sistema no maneja turnos; el cobro se habilita al día siguiente.
 
 ### Cobro rápido en Caja (RF 16: máximo 3 interacciones)
 
@@ -510,6 +513,7 @@ se prueban con Node si está instalado (si no, esas comprobaciones se omiten).
 | `prueba_cobro_rapido.py` | Venta de un producto en 3 toques con pago exacto, tarjeta o billete; sin `alert()`; Enter y doble toque (RF 16). |
 | `prueba_confirmaciones.py` | Diálogo Sí/No único en eliminar, cancelar, devolver y desactivar; "Desactivar" cuando no se puede eliminar (RF 14). |
 | `prueba_contrasenas.py` | Contraseña solo con letras y números, mínimo 8, en alta, edición y recuperación (RF 1.1). |
+| `prueba_corte_bloquea_cobro.py` | Con el corte del día cerrado, el cobro se bloquea (409 «El corte de hoy ya se cerró», sin venta ni descuento); Caja deshabilita Cobrar y muestra el aviso; el corte de ayer no afecta hoy. |
 | `prueba_costo_lote.py` | Convención única del costo de lote: por unidad de compra (factura), costo base = costo ÷ factor en mermas, PEPS y reportes; leche $22/L, merma de 5 L = $110 pide autorización; `DECIMAL(12,4)`. |
 | `prueba_devolucion_parcial.py` | Devolución de productos específicos (con lote caducado a merma), cancelación posterior, tarjetas del historial y corte de caja por el Cajero (RF 9). |
 | `prueba_dialogos_insumos.py` | Insumo usado en productos activos: Eliminar y Desactivar solo informan y listan los productos (sin ofrecer Desactivar); «Esta acción no se puede deshacer» solo en acciones irreversibles (diálogo real de `menu.js`). |

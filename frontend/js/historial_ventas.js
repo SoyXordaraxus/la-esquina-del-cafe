@@ -419,7 +419,8 @@ function pedirConfirmacionCorte() {
   mostrarConfirmacion({
     titulo: "Cerrar corte de caja",
     mensaje: `¿Cerrar el corte del ${d}/${m}/${y}? Esperado ${dinero(corteActual.efectivo_esperado)}, contado ${dinero(fisico)}, ` +
-             `diferencia ${dif < 0 ? "-" : ""}${dinero(Math.abs(dif))}. Después ya no se puede modificar.`,
+             `diferencia ${dif < 0 ? "-" : ""}${dinero(Math.abs(dif))}. Después ya no se puede modificar` +
+             (corteActual.fecha === hoyISO() ? " ni se podrán registrar más ventas hoy." : "."),
     textoConfirmar: "Sí, cerrar corte",
     irreversible: true,
     onConfirmar: () => enviarCorte(fisico),

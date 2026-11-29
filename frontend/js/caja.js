@@ -12,6 +12,8 @@ const MENSAJE_SIN_MENU = "No se pudo cargar el menú; verifica que el sistema es
 let productos = [];
 let disponibilidad = {};  // { id_producto: unidades MÁS que caben } según POST /validar-comanda (backend)
 let menuCargado = false;  // false = el backend no respondió: no se puede cobrar
+let corteCerrado = false; // true = el corte de hoy ya se cerró: no se cobra hasta mañana
+let avisoCorte = "";
 let categorias = [];       // pestañas: categorías de los productos activos (las manda el backend)
 let categoriaActual = null;
 let comanda = []; // [{ id_producto, nombre, precio, cantidad }]
@@ -29,6 +31,8 @@ async function cargarProductos() {
     const data = await resp.json();
     productos = data.productos || [];
     categorias = categoriasDe(data);
+    corteCerrado = Boolean(data.corte_cerrado);
+    avisoCorte = data.aviso_corte || (corteCerrado ? "El corte de hoy ya se cerró." : "");
     // Con la comanda vacía, lo que cabe es max_porciones; si ya hay comanda, lo calcula el backend
     disponibilidad = Object.fromEntries(productos.map(p => [p.id_producto, p.disponible ? (p.max_porciones || 0) : 0]));
     menuCargado = true;
@@ -48,8 +52,13 @@ async function cargarProductos() {
 function actualizarEstadoMenu() {
   const btnCobrar = document.getElementById("btn-abrir-cobro");
   if (btnCobrar) {
-    btnCobrar.disabled = !menuCargado;
-    btnCobrar.title = menuCargado ? "" : MENSAJE_SIN_MENU;
+    btnCobrar.disabled = !menuCargado || corteCerrado;
+    btnCobrar.title = !menuCargado ? MENSAJE_SIN_MENU : (corteCerrado ? avisoCorte : "");
+  }
+  const aviso = document.getElementById("aviso-corte");
+  if (aviso) {
+    aviso.textContent = menuCargado && corteCerrado ? avisoCorte : "";
+    aviso.style.display = menuCargado && corteCerrado ? "block" : "none";
   }
   const alerta = document.getElementById("alerta-stock");
   if (!menuCargado) {
@@ -400,6 +409,10 @@ function configurarEventos() {
 
 // 5b. Abrir el modal de cobro (M3)
 function abrirCobro() {
+  if (corteCerrado) {
+    avisar(avisoCorte, "error");
+    return;
+  }
   if (comanda.length === 0) {
     avisar("Agrega al menos un producto a la comanda antes de cobrar.", "aviso");
     return;
@@ -511,6 +524,13 @@ async function procesarVenta(opciones = {}) {
   bloquearCobro(false);
 
   // --- Paso 3: el servidor rechazó la venta (falta de insumos, datos inválidos, error) ---
+  if (!resp.ok && data.corte_cerrado) {
+    // Otro dispositivo cerró el corte de hoy: se bloquea el cobro y la comanda se conserva
+    cerrarModal("modal-cobro");
+    avisar(mensajeError(data, "El corte de hoy ya se cerró.", resp.status), "error");
+    await cargarProductos();
+    return;
+  }
   if (!resp.ok) {
     // RF 7: el cobro se detiene, no se descuenta nada y la comanda se conserva intacta
     cerrarModal("modal-cobro");
@@ -610,7 +630,7 @@ function pedirConfirmacionCorteCaja() {
   mostrarConfirmacion({
     titulo: "Cerrar corte de caja",
     mensaje: `¿Cerrar el corte de hoy? Esperado ${pesos(corteCaja.efectivo_esperado)}, contado ${pesos(fisico)}, ` +
-             `diferencia ${dif < 0 ? "-" : ""}${pesos(Math.abs(dif))}.`,
+             `diferencia ${dif < 0 ? "-" : ""}${pesos(Math.abs(dif))}. Después ya no se podrán registrar más ventas hoy.`,
     textoConfirmar: "Sí, cerrar corte",
     irreversible: true,
     onConfirmar: () => enviarCorteCaja(fisico),
@@ -641,4 +661,5 @@ async function enviarCorteCaja(fisico) {
   const d = data.cerrado;
   avisar(`Corte cerrado · Esperado ${pesos(d.efectivo_esperado)} · Contado ${pesos(d.efectivo_fisico)} · ` +
          `Diferencia ${d.diferencia < 0 ? "-" : ""}${pesos(Math.abs(d.diferencia))}`, "ok");
+  await cargarProductos();   // con el corte cerrado, el cobro de hoy queda bloqueado
 }

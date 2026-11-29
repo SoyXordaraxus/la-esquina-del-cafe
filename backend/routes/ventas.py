@@ -41,6 +41,7 @@ from services.sesion import requiere_admin, usuario_actual
 from services.venta_service import (
     MENSAJE_STOCK,
     MOTIVOS_CANCELACION,
+    CobroBloqueadoPorCorte,
     CorteYaCerrado,
     DatosInvalidos,
     NoAutorizado,
@@ -124,7 +125,7 @@ def cobrar(datos: CobroEntrada, db: Session = Depends(get_db), cajero: Usuario =
     """
     Registra la venta. Respuestas:
       201 -> venta guardada (incluye id_venta y cambio)
-      409 -> inventario insuficiente (no se altera nada)
+      409 -> inventario insuficiente, o el corte de hoy ya se cerró (no se altera nada)
       400 -> datos inválidos (pago menor al total, producto inexistente, etc.)
     En los errores, 'detail' es un texto que caja.js muestra en la alerta roja.
     """
@@ -145,6 +146,8 @@ def cobrar(datos: CobroEntrada, db: Session = Depends(get_db), cajero: Usuario =
             status_code=409,
             content={"detail": MENSAJE_STOCK, "faltantes": error.faltantes},
         )
+    except CobroBloqueadoPorCorte as error:
+        return JSONResponse(status_code=409, content={"detail": str(error), "corte_cerrado": True})
     except DatosInvalidos as error:
         raise HTTPException(status_code=400, detail=str(error))
     except IntegrityError:

@@ -76,6 +76,20 @@ class VentaYaCancelada(ErrorVenta):
     """La venta ya estaba cancelada."""
 
 
+class CobroBloqueadoPorCorte(ErrorVenta):
+    """El corte de caja de hoy ya se cerró: no se registran más ventas ese día."""
+
+
+# Decisión (bug exploratorio 11): UN corte por día y, una vez cerrado, el cobro de ese día se
+# bloquea. Así el efectivo contado del corte siempre corresponde a todas las ventas del día.
+MENSAJE_CORTE_CERRADO = ("El corte de hoy ya se cerró: no se pueden registrar más ventas hoy. "
+                         "El cobro se habilita de nuevo mañana.")
+
+
+def corte_cerrado(db: Session, fecha: date) -> bool:
+    return db.scalar(select(CorteCaja.id_corte).where(CorteCaja.fecha_corte == fecha).limit(1)) is not None
+
+
 class StockInsuficiente(ErrorVenta):
     """Falta algún insumo. 'faltantes' lista qué insumos y cuánto."""
 
@@ -172,9 +186,13 @@ def listar_productos_disponibles(db: Session) -> dict:
             "max_porciones": maximo,
             "receta": [{"id_insumo": i, "cantidad": float(c)} for i, c in ingredientes],
         })
+    cerrado = corte_cerrado(db, hoy)
     return {
         "productos": resultado,
         "categorias": categorias_de_caja(resultado),
+        # Caja muestra el aviso y deshabilita Cobrar si el corte de hoy ya se cerró
+        "corte_cerrado": cerrado,
+        "aviso_corte": MENSAJE_CORTE_CERRADO if cerrado else None,
         "stock_insumos": {str(i): float(stock.get(i, Decimal("0"))) for i in sorted(usados)},
     }
 
@@ -273,6 +291,10 @@ def registrar_venta(db: Session, id_usuario: int, forma_pago: str, monto_recibid
     hoy = hoy_local()
 
     try:
+        # 0. Con el corte de hoy cerrado no se cobra (dentro de la transacción del cobro)
+        if corte_cerrado(db, hoy):
+            raise CobroBloqueadoPorCorte(MENSAJE_CORTE_CERRADO)
+
         # 1. Productos y total desde BD
         productos = {
             p.id_producto: p
