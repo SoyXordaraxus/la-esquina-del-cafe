@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 
 from database import get_db
 from models import Usuario
+from services.secretos import clave_sesion
 
 logger = logging.getLogger("esquina.sesion")
 
@@ -28,10 +29,9 @@ HORAS_VIGENCIA = int(os.getenv("SESION_HORAS", "12"))
 ROL_ADMIN = "Administrador"
 ROL_CAJERO = "Cajero"
 
-SECRET_KEY = os.getenv("SECRET_KEY")
-if not SECRET_KEY:
-    SECRET_KEY = "esquina-del-cafe-clave-de-desarrollo"
-    logger.warning("SECRET_KEY no está definida: se usa una clave de desarrollo para firmar sesiones.")
+# SECRET_KEY del entorno o, si falta, una clave aleatoria guardada en backend/.clave_sesion
+# (services/secretos.py). Nunca una clave fija: con ella cualquiera fabricaría un token.
+SECRET_KEY = clave_sesion()
 
 
 def rol_normalizado(rol: Optional[str]) -> str:

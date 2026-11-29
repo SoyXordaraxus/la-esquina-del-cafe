@@ -16,6 +16,7 @@ Termina con código 0 si todas pasan y 1 si alguna falla.
 import os
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -38,6 +39,9 @@ def main(argv) -> int:
     entorno = dict(os.environ, PYTHONWARNINGS="ignore")
     if not con_url:
         entorno.pop("DATABASE_URL", None)
+    # Clave de sesión y código maestro generados por las pruebas: en una carpeta temporal,
+    # nunca en backend/.clave_sesion ni backend/.codigo_maestro reales.
+    entorno.setdefault("ESQUINA_SECRETOS_DIR", tempfile.mkdtemp(prefix="esquina_secretos_"))
 
     resultados = []
     inicio_total = time.perf_counter()
