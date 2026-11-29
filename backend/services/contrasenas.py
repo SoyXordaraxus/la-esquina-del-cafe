@@ -10,6 +10,7 @@ con bcrypt >= 4.1 / Python 3.13+.
 import base64
 import hashlib
 import hmac
+import re
 import secrets
 
 ESQUEMA = "pbkdf2_sha256"
@@ -57,10 +58,20 @@ def necesita_rehash(guardada: str) -> bool:
         return True
 
 
-# Política de contraseñas (RF 1.1): la usan el alta/edición de usuarios y la recuperación
-MENSAJE_POLITICA = "La contraseña debe ser alfanumérica (letras y números) y tener al menos 8 caracteres."
+# Política de contraseñas (RF 1.1): la usan el alta, la edición y la recuperación.
+# "Alfanumérica" = solo letras (A-Z, a-z) y números: sin símbolos, espacios, ñ ni acentos.
+# Aplica al crear o cambiar una contraseña; las ya guardadas no se invalidan.
+MENSAJE_POLITICA = (
+    "La contraseña debe tener al menos 8 caracteres y usar solo letras y números "
+    "(sin símbolos ni espacios), con al menos una letra y un número."
+)
+_PATRON_ALFANUMERICO = re.compile(r"[A-Za-z0-9]{8,}")
 
 
 def cumple_politica(contrasena: str) -> bool:
     pwd = contrasena or ""
-    return len(pwd) >= 8 and any(c.isalpha() for c in pwd) and any(c.isdigit() for c in pwd)
+    return (
+        _PATRON_ALFANUMERICO.fullmatch(pwd) is not None
+        and any(c.isalpha() for c in pwd)
+        and any(c.isdigit() for c in pwd)
+    )

@@ -36,11 +36,12 @@
     /* Leyenda de contadores */
     .leyenda-semaforo {
       display: grid;
-      grid-template-columns: repeat(3, 1fr);
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
       gap: 1rem;
       margin-bottom: 1.5rem;
     }
     .leyenda-item {
+      min-width: 0;
       cursor: pointer;
       padding: 0.5rem 0.75rem;
       border-radius: 8px;

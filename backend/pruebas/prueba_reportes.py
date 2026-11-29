@@ -73,7 +73,14 @@ def leer_csv(datos: bytes):
 
 
 # ---------------------------------------------------------------- datos
-seed.poblar_base()
+# Reloj fijo ANTES del seed: 03:30 UTC del 23/11 = 21:30 del 22/11 en Ciudad de México.
+# Así los lotes y mermas del seed quedan fechados en el mismo "hoy" que la prueba. Sin las
+# ventas del seed: el reporte de consumo contiene solo lo que vende esta prueba.
+reloj_original = tiempo._reloj
+tiempo._reloj = lambda: datetime(2026, 11, 23, 3, 30, tzinfo=timezone.utc)
+HOY = tiempo.hoy_local()
+
+seed.poblar_base(con_ventas=False)
 c = TestClient(app)
 admin = c.post("/api/auth/login", json={"usuario": "admin@esquinadelcafe.mx", "contrasena": "admin123"}).json()
 A = {"Authorization": f"Bearer {admin['token']}"}
@@ -90,10 +97,6 @@ venta = c.post("/api/ventas/cobrar", headers=K, json={"forma_pago": "Efectivo", 
 r = c.post(f"/api/ventas/{venta['id_venta']}/cancelar", headers=A, json={"motivo": "Error de captura"})
 ok(r.status_code == 200, f"preparación: venta #{venta['id_venta']} cancelada -> {r.status_code}")
 
-# Reloj fijo: 03:30 UTC del 23/11 = 21:30 del 22/11 en Ciudad de México
-reloj_original = tiempo._reloj
-tiempo._reloj = lambda: datetime(2026, 11, 23, 3, 30, tzinfo=timezone.utc)
-HOY = tiempo.hoy_local()
 CON_DATOS = {"fecha_inicio": "2026-10-01", "fecha_fin": HOY.isoformat()}
 SIN_DATOS = {"fecha_inicio": "2020-01-01", "fecha_fin": "2020-01-31"}
 TIPOS = {"ventas": "Reporte de Ventas Netas", "consumo": "Reporte de Consumo de Insumos", "mermas": "Reporte de Mermas"}

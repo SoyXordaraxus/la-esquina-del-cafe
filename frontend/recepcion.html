@@ -22,7 +22,7 @@
         <!-- Formulario de registro -->
         <div class="tarjeta" style="background:#fff; padding:20px; border-radius:12px; border:1px solid #e6dfd5; margin-bottom:24px;">
           <h2 style="margin-top:0; font-size:1.1rem;">Nueva entrada de lote</h2>
-          <form id="form-recepcion" style="display:grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap:16px; align-items:end;">
+          <form id="form-recepcion" style="display:grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap:16px; align-items:end;">
             <div>
               <label for="rec-insumo" style="display:block; font-weight:600; margin-bottom:6px;">Insumo *</label>
               <select id="rec-insumo" required style="width:100%; padding:10px; border-radius:8px; border:1px solid #d6cec2;"></select>
@@ -60,7 +60,15 @@
             </div>
 
             <div>
-              <label for="rec-factura" style="display:block; font-weight:600; margin-bottom:6px;">No. Factura *</label>
+              <label for="rec-lote" style="display:block; font-weight:600; margin-bottom:6px;">Lote *</label>
+              <!-- RF 4: código del lote del proveedor; letras, números y guiones (3 a 30) -->
+              <input type="text" id="rec-lote" pattern="[A-Za-z0-9\-]{3,30}" minlength="3" maxlength="30" required
+                     placeholder="LA-011126" title="De 3 a 30 letras, números o guiones (ej. LA-011126)" autocomplete="off"
+                     style="width:100%; padding:10px; border-radius:8px; border:1px solid #d6cec2; text-transform:uppercase;">
+            </div>
+
+            <div>
+              <label for="rec-factura" style="display:block; font-weight:600; margin-bottom:6px;">No. de factura/nota *</label>
               <!-- RF 18: prefijo fijo "FAC-" + 3 a 8 dígitos -->
               <div style="display:flex; align-items:stretch;">
                 <span style="padding:10px; border:1px solid #d6cec2; border-right:none; border-radius:8px 0 0 8px; background:#f5f0eb; font-weight:600; color:#5c4d3c;">FAC-</span>
@@ -79,7 +87,7 @@
         <!-- Tabla de lotes recientes -->
         <div class="tarjeta" style="background:#fff; padding:20px; border-radius:12px; border:1px solid #e6dfd5;">
           <h2 style="margin-top:0; font-size:1.1rem;">Lotes registrados en almacén (PEPS)</h2>
-          <div style="overflow-x:auto;">
+          <div class="tabla-contenedor">
             <table style="width:100%; border-collapse:collapse; text-align:left;">
               <thead>
                 <tr style="border-bottom:2px solid #e6dfd5; color:#5c4d3c;">
@@ -89,7 +97,7 @@
                   <th style="padding:10px;">Recibido</th>
                   <th style="padding:10px;">Disponible</th>
                   <th style="padding:10px;">Caducidad</th>
-                  <th style="padding:10px;">Factura</th>
+                  <th style="padding:10px;">Factura/nota</th>
                 </tr>
               </thead>
               <tbody id="tabla-lotes-body">

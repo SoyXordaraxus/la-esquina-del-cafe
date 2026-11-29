@@ -5,6 +5,11 @@
 #   ./iniciar.sh reset         SQLite: borra la base, la vuelve a poblar y arranca
 #   ./iniciar.sh mysql         MySQL 8 en Docker (contenedor mysql-cafe); lo crea/enciende si hace falta
 #   ./iniciar.sh mysql reset   MySQL: borra la base, la vuelve a poblar y arranca
+#   ./iniciar.sh reiniciar           SQLite: reinicia la base de prueba con el seed actual
+#   ./iniciar.sh mysql reiniciar     MySQL: lo mismo sobre la base del contenedor
+#       Pide escribir SI (salvo con --sin-confirmar), guarda antes un respaldo en
+#       backend/backups/esquina_antes_de_reiniciar_<fecha>.(db|sql) y NO arranca el
+#       servidor: al terminar, arráncalo con ./iniciar.sh (o ./iniciar.sh mysql).
 # Ctrl+C apaga el servidor (MySQL se queda encendido).
 set -euo pipefail
 
@@ -24,13 +29,23 @@ URL_MYSQL="mysql+pymysql://$MYSQL_USUARIO:$MYSQL_CLAVE@127.0.0.1:3306/$MYSQL_BD"
 # ---------- Argumentos ----------
 MOTOR="sqlite"
 RESET="no"
+REINICIAR="no"
+SIN_CONFIRMAR=""
 for arg in "$@"; do
     case "$arg" in
         mysql) MOTOR="mysql" ;;
         reset) RESET="si" ;;
-        *) echo "Uso: $0 [mysql] [reset]" >&2; exit 1 ;;
+        reiniciar) REINICIAR="si" ;;
+        --sin-confirmar) SIN_CONFIRMAR="--sin-confirmar" ;;
+        *) echo "Uso: $0 [mysql] [reset | reiniciar [--sin-confirmar]]" >&2; exit 1 ;;
     esac
 done
+if [ "$RESET" = "si" ] && [ "$REINICIAR" = "si" ]; then
+    echo "Usa reset o reiniciar, no los dos." >&2; exit 1
+fi
+if [ -n "$SIN_CONFIRMAR" ] && [ "$REINICIAR" != "si" ]; then
+    echo "--sin-confirmar solo se usa con reiniciar." >&2; exit 1
+fi
 
 # Python: usa el venv si existe (venv/bin en Linux/macOS, venv\Scripts en Windows
 # con Git Bash), si no python3 del sistema
@@ -95,6 +110,11 @@ if [ "$MOTOR" = "mysql" ]; then
         exit 1
     fi
 
+    if [ "$REINICIAR" = "si" ]; then
+        # Respaldo previo (.sql) + borrar + crear + migrar + seed; no arranca el servidor
+        exec "$PY" preparar.py reiniciar $SIN_CONFIRMAR
+    fi
+
     if [ "$RESET" = "si" ]; then
         echo ">> reset: borrando y creando de nuevo la base $MYSQL_BD en MySQL"
         docker exec "$MYSQL_CONTENEDOR" mysql -uroot -p"$MYSQL_ROOT_CLAVE" -e \
@@ -115,6 +135,10 @@ sys.exit(0 if inspect(create_engine('$URL_MYSQL')).has_table('usuario') else 1)"
 else
     export DATABASE_URL="sqlite:///./esquina.db"
 
+    if [ "$REINICIAR" = "si" ]; then
+        # Respaldo previo (.db) + borrar + crear + migrar + seed; no arranca el servidor
+        exec "$PY" preparar.py reiniciar $SIN_CONFIRMAR
+    fi
     if [ "$RESET" = "si" ]; then
         echo ">> reset: borrando backend/esquina.db"
         rm -f "$DB_FILE"

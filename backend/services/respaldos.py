@@ -26,7 +26,6 @@ from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from typing import Optional
 
-from fastapi import HTTPException
 from sqlalchemy import func, text
 from sqlalchemy.orm import Session
 
@@ -34,6 +33,7 @@ from database import SessionLocal, engine
 from models import Usuario
 from services import tiempo
 from services.bitacora import registrar_bitacora
+from services.errores import DatosInvalidos, ErrorInterno, ErrorNegocio, NoEncontrado
 
 logger = logging.getLogger("esquina.respaldos")
 
@@ -252,31 +252,42 @@ def _copiar_a_externa(ruta: Path) -> dict:
         return {"externo": False, "aviso": aviso[:255], "registrar": True}
 
 
-def generar_respaldo(db: Session, tipo: str, id_usuario: int) -> dict:
-    """Escribe backups/respaldo_<tipo>_<fecha>.sql, lo copia a la unidad externa y aplica la retención."""
-    if tipo not in TIPOS:
-        raise HTTPException(status_code=400, detail=f"Tipo de respaldo no válido: {tipo}.")
-    CARPETA_BACKUPS.mkdir(parents=True, exist_ok=True)
-    ahora = tiempo.ahora_local()
-    nombre = f"respaldo_{tipo}_{ahora.strftime('%Y%m%d_%H%M%S')}.sql"
-    ruta = CARPETA_BACKUPS / nombre
-
+def escribir_volcado(ruta: Path, tipo: str) -> Path:
+    """
+    Escribe en `ruta` el volcado .sql (esquema + datos) de la base actual, con el
+    encabezado de siempre. No registra en bitácora ni aplica la retención: lo usan
+    generar_respaldo() y preparar.py reiniciar (respaldo previo al reinicio).
+    """
     motor = engine.dialect.name
     if motor == "mysql":
         cuerpo = _volcado_mysql()
     elif motor == "sqlite":
         cuerpo = _volcado_sqlite()
     else:
-        raise HTTPException(status_code=500, detail=f"Respaldo no soportado para el motor {motor}.")
+        raise ErrorInterno(f"Respaldo no soportado para el motor {motor}.")
 
     lineas = [
         "-- Respaldo Local La Esquina del Cafe",
-        f"-- Generado: {ahora.isoformat(timespec='seconds')}",
+        f"-- Generado: {tiempo.ahora_local().isoformat(timespec='seconds')}",
         f"-- Tipo: {tipo}",
         f"-- Motor: {motor}\n",
         *cuerpo,
     ]
+    ruta.parent.mkdir(parents=True, exist_ok=True)
     ruta.write_text("\n".join(lineas), encoding="utf-8")
+    return ruta
+
+
+def generar_respaldo(db: Session, tipo: str, id_usuario: int) -> dict:
+    """Escribe backups/respaldo_<tipo>_<fecha>.sql, lo copia a la unidad externa y aplica la retención."""
+    if tipo not in TIPOS:
+        raise DatosInvalidos(f"Tipo de respaldo no válido: {tipo}.")
+    CARPETA_BACKUPS.mkdir(parents=True, exist_ok=True)
+    ahora = tiempo.ahora_local()
+    nombre = f"respaldo_{tipo}_{ahora.strftime('%Y%m%d_%H%M%S')}.sql"
+    ruta = CARPETA_BACKUPS / nombre
+
+    escribir_volcado(ruta, tipo)
     limpiar_antiguos(CARPETA_BACKUPS)
 
     copia = _copiar_a_externa(ruta)
@@ -362,7 +373,7 @@ def revisar_respaldo_diario() -> Optional[str]:
             try:
                 db.rollback()
                 if admin_id is not None:
-                    detalle = e.detail if isinstance(e, HTTPException) else str(e)
+                    detalle = e.mensaje if isinstance(e, ErrorNegocio) else str(e)
                     registrar_bitacora(db, admin_id, "RESPALDO_DIARIO_ERROR", f"Falló el respaldo diario: {detalle}")
                     db.commit()
             except Exception:
@@ -394,3 +405,66 @@ def iniciar_programador() -> None:
 
 def detener_programador() -> None:
     _detener.set()
+
+
+
+# ---------------------------------------------------------
+# Consultas para la pantalla Respaldos
+# ---------------------------------------------------------
+def listar_respaldos() -> dict:
+    limpiar_antiguos(CARPETA_BACKUPS)
+    lista = []
+    for f in archivos_locales():
+        stat = f.stat()
+        info = info_nombre(f.name)
+        fecha = info["fecha"] if info else datetime.fromtimestamp(stat.st_mtime, tiempo.ZONA_NEGOCIO)
+        tipo = info["tipo"] if info else "desconocido"
+        externa = esta_en_externa(f.name)
+        lista.append({
+            "archivo": f.name,
+            "folio": folio(f.name),
+            "fecha": fecha.strftime("%d/%m/%Y %H:%M"),
+            "tipo_clave": tipo,
+            "tipo": etiqueta_tipo(tipo),
+            "estado": "COMPLETADO",
+            "externa": externa,
+            "ubicacion": "Local + externa" if externa else "Local",
+            "tamano": f"{round(stat.st_size / 1024, 1)} KB",
+        })
+    return {
+        "estado_servidor": "ESTABLE",
+        "ultimo_respaldo": lista[0]["fecha"] if lista else "Sin respaldos previos",
+        "respaldos": lista,
+    }
+
+
+def estado_respaldos() -> dict:
+    ultimo = ultimo_diario()
+    info = info_nombre(ultimo.name) if ultimo else None
+    proximo = proximo_respaldo()
+    return {
+        "hora_programada": hora_programada().strftime("%H:%M"),
+        "zona_horaria": tiempo.NOMBRE_ZONA,
+        "proximo_respaldo": proximo.strftime("%d/%m/%Y %H:%M"),
+        "proximo_pendiente": proximo <= tiempo.ahora_local().replace(tzinfo=None),
+        "ultimo_diario": info["fecha"].strftime("%d/%m/%Y %H:%M") if info else None,
+        "ultimo_diario_archivo": ultimo.name if ultimo else None,
+        "unidad_externa": estado_externa(),
+        "retencion_dias": DIAS_RETENCION,
+    }
+
+
+def respaldo_manual(db: Session, tipo: str, id_usuario: int) -> dict:
+    # Desde la pantalla solo se generan respaldos manuales; diario y al cerrar son automáticos.
+    if tipo != "manual":
+        raise DatosInvalidos("Desde la pantalla solo se pueden generar respaldos manuales.")
+    return generar_respaldo(db, "manual", id_usuario)
+
+
+def ruta_para_descargar(nombre_archivo: str) -> Path:
+    if "/" in nombre_archivo or "\\" in nombre_archivo or not nombre_archivo.endswith(".sql"):
+        raise DatosInvalidos("Nombre de archivo no válido.")
+    ruta = CARPETA_BACKUPS / nombre_archivo
+    if not ruta.exists():
+        raise NoEncontrado("Archivo de respaldo no encontrado.")
+    return ruta

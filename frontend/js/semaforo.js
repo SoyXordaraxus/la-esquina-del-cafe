@@ -26,8 +26,10 @@ function poblarCategorias() {
   const selectCat = document.getElementById("filtro-categoria");
   const categorias = [...new Set(productosInventario.map(p => p.categoria))];
 
+  const elegida = selectCat.value;   // se conserva el filtro al recargar
   selectCat.innerHTML = `<option value="todas">Todas las categorías</option>` +
     categorias.map(c => `<option value="${c}">${c}</option>`).join("");
+  if (categorias.includes(elegida)) selectCat.value = elegida;
 
   actualizarSubcategorias();
 }
@@ -42,8 +44,10 @@ function actualizarSubcategorias() {
 
   const subcategorias = [...new Set(filtradosPorCat.map(p => p.subcategoria))];
 
+  const elegida = selectSub.value;
   selectSub.innerHTML = `<option value="todas">Todas las subcategorías</option>` +
     subcategorias.map(s => `<option value="${s}">${s}</option>`).join("");
+  if (subcategorias.includes(elegida)) selectSub.value = elegida;
 
   aplicarFiltros();
 }
@@ -133,4 +137,18 @@ function verDetalleProducto(id) {
   abrirModal("modal-detalle-producto");
 }
 
-document.addEventListener("DOMContentLoaded", cargarInventario);
+// RF 10: existencias "en tiempo real". La vista se recarga al volver a la pestaña o
+// ventana (después de vender en Caja, por ejemplo) y cada 15 s mientras está visible.
+const INTERVALO_REFRESCO_MS = 15000;
+
+function recargarSiVisible() {
+  if (document.visibilityState === "hidden") return;
+  cargarInventario();
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  cargarInventario();
+  setInterval(recargarSiVisible, INTERVALO_REFRESCO_MS);
+});
+document.addEventListener("visibilitychange", recargarSiVisible);
+window.addEventListener("focus", recargarSiVisible);

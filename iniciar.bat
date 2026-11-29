@@ -7,6 +7,11 @@ rem    iniciar.bat                MySQL local (DATABASE_URL del archivo .env)
 rem    iniciar.bat reset          MySQL: borra la base, la vuelve a poblar y arranca
 rem    iniciar.bat sqlite         Plan B: SQLite en backend\esquina.db (no necesita MySQL)
 rem    iniciar.bat sqlite reset   SQLite: borra esquina.db, la vuelve a poblar y arranca
+rem    iniciar.bat reiniciar          MySQL: reinicia la base de prueba con el seed actual
+rem    iniciar.bat sqlite reiniciar   SQLite: lo mismo sobre backend\esquina.db
+rem        Pide escribir SI (salvo con --sin-confirmar), guarda antes un respaldo en
+rem        backend\backups\esquina_antes_de_reiniciar_FECHA (.sql o .db) y NO arranca
+rem        el servidor: al terminar, arráncalo con iniciar.bat (o iniciar.bat sqlite).
 rem
 rem  La configuracion se lee de .env (copia .env.ejemplo como .env).
 rem  Ctrl+C apaga el servidor (y genera el respaldo al cerrar).
@@ -22,15 +27,23 @@ rem ---------- Argumentos ----------
 set "MOTOR=mysql"
 set "RESET=no"
 set "ARG_RESET="
+set "REINICIAR=no"
+set "SIN_CONFIRMAR="
 :leer_args
 if "%~1"=="" goto fin_args
 if /i "%~1"=="sqlite" set "MOTOR=sqlite" & shift & goto leer_args
 if /i "%~1"=="mysql"  set "MOTOR=mysql"  & shift & goto leer_args
 if /i "%~1"=="reset"  set "RESET=si"     & shift & goto leer_args
+if /i "%~1"=="reiniciar" set "REINICIAR=si" & shift & goto leer_args
+if /i "%~1"=="--sin-confirmar" set "SIN_CONFIRMAR=--sin-confirmar" & shift & goto leer_args
 echo Opción no reconocida: %~1
-echo Uso: iniciar.bat [sqlite] [reset]
+echo Uso: iniciar.bat [sqlite] [reset ^| reiniciar [--sin-confirmar]]
 goto error
 :fin_args
+if "%RESET%%REINICIAR%"=="sisi" (
+    echo Usa reset o reiniciar, no los dos.
+    goto error
+)
 
 rem ---------- Python: venv\Scripts\python si existe, si no python / py ----------
 set "PY="
@@ -70,6 +83,21 @@ cd /d "%BACKEND%"
 rem ---------- Dependencias ----------
 %PY% preparar.py deps %MOTOR%
 if errorlevel 1 goto error
+
+rem ---------- Reiniciar la base de prueba (respaldo previo + seed); no arranca ----------
+if not "%REINICIAR%"=="si" goto reset_bd
+%PY% preparar.py reiniciar %SIN_CONFIRMAR%
+if errorlevel 1 goto reinicio_fallido
+echo.
+if /i "%MOTOR%"=="sqlite" (echo Listo. Arranca el sistema con:  iniciar.bat sqlite) else (echo Listo. Arranca el sistema con:  iniciar.bat)
+goto fin
+:reinicio_fallido
+echo.
+echo El reinicio no se completó (cancelado o con error; lee el mensaje de arriba).
+endlocal
+exit /b 1
+
+:reset_bd
 
 rem ---------- Reset (pide confirmación) ----------
 if not "%RESET%"=="si" goto preparar_bd

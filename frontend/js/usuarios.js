@@ -15,21 +15,18 @@ function mostrarMensajeUsuarios(texto, esError = false) {
 // Mismas reglas que el backend (RF 1.1); devuelve el primer problema o null
 function validarFormularioUsuario(payload, idEditando) {
   if (!payload.nombre_usuario) return "El nombre de usuario es obligatorio.";
-  if (!payload.correo) return "El correo electrónico es obligatorio.";
-  if (!PATRON_CORREO.test(payload.correo)) return "El correo electrónico no es válido. Ejemplo: nombre@dominio.com";
+  // El correo es opcional; si se captura, debe tener formato válido y no repetirse
+  if (payload.correo && !PATRON_CORREO.test(payload.correo)) return "El correo electrónico no es válido. Ejemplo: nombre@dominio.com";
 
   const pass = payload.contrasena;
   if (!idEditando && !pass) return "La contraseña es obligatoria.";
-  if (pass) {
-    if (pass.length < 8) return "La contraseña debe tener al menos 8 caracteres.";
-    if (!/[A-Za-zÁÉÍÓÚÑáéíóúñ]/.test(pass) || !/\d/.test(pass)) return "La contraseña debe combinar letras y números.";
-  }
+  if (pass && !cumplePoliticaContrasena(pass)) return MENSAJE_POLITICA_CONTRASENA;
 
   const otro = listaUsuarios.filter(u => String(u.id_usuario) !== String(idEditando || ""));
   if (otro.some(u => u.nombre_usuario.toLowerCase() === payload.nombre_usuario.toLowerCase())) {
     return `El nombre de usuario «${payload.nombre_usuario}» ya está en uso. Elige otro.`;
   }
-  if (otro.some(u => u.correo.toLowerCase() === payload.correo.toLowerCase())) {
+  if (payload.correo && otro.some(u => (u.correo || "").toLowerCase() === payload.correo.toLowerCase())) {
     return `El correo ${payload.correo.toLowerCase()} ya está registrado en otra cuenta.`;
   }
   return null;
@@ -40,7 +37,7 @@ function abrirNuevoUsuario() {
   document.getElementById("usr-id").value = "";
   document.getElementById("form-usuario").reset();
   document.getElementById("usr-pass").required = true;
-  document.getElementById("lbl-usr-pass").textContent = "Contraseña (mín. 8 caracteres alfanuméricos)";
+  document.getElementById("lbl-usr-pass").textContent = "Contraseña (mín. 8, solo letras y números)";
   document.getElementById("grupo-usr-estado").style.display = "none";
   document.getElementById("error-modal-usr").style.display = "none";
   abrirModal("modal-usuario");
@@ -53,7 +50,7 @@ function abrirEditarUsuario(id) {
   document.getElementById("titulo-modal-usr").textContent = "Editar usuario";
   document.getElementById("usr-id").value = u.id_usuario;
   document.getElementById("usr-nombre").value = u.nombre_usuario;
-  document.getElementById("usr-correo").value = u.correo;
+  document.getElementById("usr-correo").value = u.correo || "";
   document.getElementById("usr-rol").value = u.rol;
   document.getElementById("usr-estado").value = u.estado;
   document.getElementById("usr-pass").value = "";
@@ -72,7 +69,8 @@ function alternarEstadoUsuario(id) {
   mostrarConfirmacion({
     titulo: `${nuevoEstado === "Inactivo" ? "Desactivar" : "Reactivar"} cuenta`,
     mensaje: `¿Seguro que deseas cambiar el estado de "${u.nombre_usuario}" a ${nuevoEstado}?`,
-    textoConfirmar: "Sí, confirmar",
+    textoConfirmar: nuevoEstado === "Inactivo" ? "Sí, desactivar" : "Sí, activar",
+    nota: nuevoEstado === "Inactivo" ? "Ya no podrá iniciar sesión; puedes volver a activarla después." : "",
     onConfirmar: async () => {
       const admin = obtenerUsuario();
       const resp = await fetch(`${API_USUARIOS}/${id}`, {
@@ -110,16 +108,16 @@ async function cargarUsuarios() {
   document.getElementById("tabla-usuarios").innerHTML = listaUsuarios.map(u => `
     <tr>
       <td><strong>${escaparHtml(u.nombre_usuario)}</strong></td>
-      <td>${escaparHtml(u.correo)}</td>
+      <td>${u.correo ? escaparHtml(u.correo) : "—"}</td>
       <td>${escaparHtml(u.rol)}</td>
       <td>${u.estado === "Activo" ? '<span class="badge badge-verde">Activo</span>' : '<span class="badge badge-rojo">Inactivo</span>'}</td>
       <td>${escaparHtml(u.fecha_registro)}</td>
-      <td style="white-space:nowrap;">
+      <td><div class="acciones-botones">
         <button type="button" class="btn btn-secundario" onclick="abrirEditarUsuario(${u.id_usuario})">Editar</button>
         <button type="button" class="btn ${u.estado === "Activo" ? "btn-peligro" : "btn-secundario"}" onclick="alternarEstadoUsuario(${u.id_usuario})">
           ${u.estado === "Activo" ? "Desactivar" : "Activar"}
         </button>
-      </td>
+      </div></td>
     </tr>
   `).join("");
 }
@@ -154,6 +152,23 @@ document.addEventListener("DOMContentLoaded", async () => {
       return;
     }
 
+    // RF 14: desactivar una cuenta desde Editar también pide confirmación Sí/No
+    const original = id ? listaUsuarios.find(u => String(u.id_usuario) === String(id)) : null;
+    if (original && original.estado === "Activo" && payload.estado === "Inactivo") {
+      mostrarConfirmacion({
+        titulo: "Desactivar cuenta",
+        mensaje: `¿Seguro que deseas desactivar la cuenta de "${original.nombre_usuario}"? Ya no podrá iniciar sesión.`,
+        textoConfirmar: "Sí, desactivar",
+        nota: "Puedes volver a activarla después.",
+        onConfirmar: () => guardarUsuario(id, payload, errBox),
+      });
+      return;
+    }
+    await guardarUsuario(id, payload, errBox);
+  });
+});
+
+async function guardarUsuario(id, payload, errBox) {
     try {
       const resp = await fetch(id ? `${API_USUARIOS}/${id}` : API_USUARIOS, {
         method: id ? "PUT" : "POST",
@@ -170,5 +185,4 @@ document.addEventListener("DOMContentLoaded", async () => {
       errBox.textContent = mensajeExcepcion(err, "No se pudo guardar el usuario.");
       errBox.style.display = "block";
     }
-  });
-});
+}

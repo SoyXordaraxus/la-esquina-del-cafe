@@ -1,0 +1,201 @@
+"""
+Servicio de usuarios (capa de Servicios, Diseño v2.1 Fig. 1): alta, edición, estado,
+política de contraseñas (RF 1, RF 1.1, RF 14), inicio de sesión y recuperación con
+código maestro (RF 1.2). Cada escritura va en una transacción con su bitácora.
+"""
+import hmac
+import os
+import re
+from typing import Optional
+
+from sqlalchemy import func
+from sqlalchemy.orm import Session
+
+from models import Usuario
+from services.bitacora import registrar_bitacora
+from services.contrasenas import MENSAJE_POLITICA, cumple_politica, hashear, necesita_rehash, verificar
+from services.errores import Conflicto, DatosInvalidos, NoAutorizado, NoEncontrado
+from services.sesion import crear_token, rol_normalizado
+from services.tiempo import NOMBRE_ZONA, formato_local
+
+PATRON_CORREO = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+# Código maestro del establecimiento para recuperar contraseñas sin correo (variable CODIGO_MAESTRO)
+CODIGO_MAESTRO_RECUPERACION = os.getenv("CODIGO_MAESTRO", "CAFE-MAESTRO-2026")
+
+
+class CredencialesInvalidas(NoAutorizado):
+    """Usuario o contraseña incorrectos (401: el login no tiene sesión que conservar)."""
+    codigo = 401
+
+
+# ---------------------------------------------------------------- reglas
+def normalizar_correo(correo: Optional[str]) -> Optional[str]:
+    """Correo opcional (CP-FUN-01): vacío -> None; si se captura, se valida el formato."""
+    valor = (correo or "").strip().lower()
+    if not valor:
+        return None
+    if not PATRON_CORREO.match(valor):
+        raise DatosInvalidos("El correo electrónico no es válido. Ejemplo: nombre@dominio.com")
+    return valor
+
+
+def validar_politica(contrasena: str) -> None:
+    """RF 1.1: solo letras y números, mínimo 8, con al menos una letra y un número."""
+    if not cumple_politica(contrasena):
+        raise DatosInvalidos(MENSAJE_POLITICA)
+
+
+def _rol_valido(rol: Optional[str]) -> str:
+    return "Administrador" if rol == "Administrador" else "Cajero"
+
+
+def _buscar_por_usuario_o_correo(db: Session, texto: str) -> Optional[Usuario]:
+    return (
+        db.query(Usuario)
+        .filter((func.lower(Usuario.nombre_usuario) == texto.lower()) | (func.lower(Usuario.correo) == texto.lower()))
+        .first()
+    )
+
+
+# ---------------------------------------------------------------- gestión (Administrador)
+def listar_usuarios(db: Session) -> dict:
+    usuarios = db.query(Usuario).order_by(Usuario.id_usuario.asc()).all()
+    return {
+        "usuarios": [
+            {
+                "id_usuario": u.id_usuario,
+                "nombre_usuario": u.nombre_usuario,
+                "correo": u.correo,
+                "rol": rol_normalizado(u.rol),
+                "estado": u.estado or "Activo",
+                "fecha_registro": formato_local(u.fecha_registro, "%Y-%m-%d", "—"),
+            }
+            for u in usuarios
+        ]
+    }
+
+
+def crear_usuario(db: Session, id_admin: int, nombre_usuario: str, correo: Optional[str], contrasena: str, rol: str) -> dict:
+    try:
+        nombre = (nombre_usuario or "").strip()
+        if not nombre:
+            raise DatosInvalidos("El nombre de usuario es obligatorio.")
+        correo = normalizar_correo(correo)
+        validar_politica(contrasena)
+
+        if db.query(Usuario).filter(func.lower(Usuario.nombre_usuario) == nombre.lower()).first():
+            raise Conflicto(f"El nombre de usuario «{nombre}» ya está en uso. Elige otro.")
+        if correo and db.query(Usuario).filter(func.lower(Usuario.correo) == correo).first():
+            raise Conflicto(f"El correo {correo} ya está registrado en otra cuenta.")
+
+        rol_valido = _rol_valido(rol)
+        nuevo = Usuario(nombre_usuario=nombre, correo=correo, contrasena=hashear(contrasena), rol=rol_valido, estado="Activo")
+        db.add(nuevo)
+        db.flush()
+        registrar_bitacora(db, id_admin, "USUARIO_CREADO", f"Cuenta creada: {nuevo.nombre_usuario} ({rol_valido})")
+        db.commit()
+        return {"mensaje": "Usuario creado correctamente.", "id_usuario": nuevo.id_usuario}
+    except Exception:
+        db.rollback()
+        raise
+
+
+def editar_usuario(db: Session, id_admin: int, id_usuario: int, nombre_usuario: str, correo: Optional[str],
+                   contrasena: Optional[str], rol: str, estado: str) -> dict:
+    """Edita datos y estado (Activo/Inactivo). Contraseña vacía = conservar la actual."""
+    try:
+        usr = db.query(Usuario).filter(Usuario.id_usuario == id_usuario).first()
+        if not usr:
+            raise NoEncontrado("Usuario no encontrado.")
+        nombre = (nombre_usuario or "").strip()
+        if not nombre:
+            raise DatosInvalidos("El nombre de usuario es obligatorio.")
+        correo = normalizar_correo(correo)
+
+        dup_user = (
+            db.query(Usuario)
+            .filter(func.lower(Usuario.nombre_usuario) == nombre.lower(), Usuario.id_usuario != id_usuario)
+            .first()
+        )
+        if dup_user:
+            raise Conflicto(f"El nombre de usuario «{nombre}» ya está en uso. Elige otro.")
+        dup_mail = correo and (
+            db.query(Usuario)
+            .filter(func.lower(Usuario.correo) == correo, Usuario.id_usuario != id_usuario)
+            .first()
+        )
+        if dup_mail:
+            raise Conflicto(f"El correo {correo} ya está registrado en otra cuenta.")
+
+        if contrasena:   # vacía = conservar la actual; con espacios no cumple la política
+            validar_politica(contrasena)
+            usr.contrasena = hashear(contrasena)
+
+        estado_anterior = usr.estado
+        usr.nombre_usuario = nombre
+        usr.correo = correo
+        usr.rol = _rol_valido(rol)
+        usr.estado = "Activo" if estado == "Activo" else "Inactivo"
+
+        accion = "USUARIO_DESACTIVADO" if (estado_anterior == "Activo" and usr.estado == "Inactivo") else "USUARIO_EDITADO"
+        registrar_bitacora(db, id_admin, accion, f"Usuario #{id_usuario} ({usr.nombre_usuario}) · Rol: {usr.rol} · Estado: {usr.estado}")
+        db.commit()
+        return {"mensaje": "Datos del usuario actualizados."}
+    except Exception:
+        db.rollback()
+        raise
+
+
+# ---------------------------------------------------------------- sesión (RF 1, RF 1.2)
+def iniciar_sesion(db: Session, usuario: str, contrasena: str) -> dict:
+    user_input = (usuario or "").strip()
+    pass_input = (contrasena or "").strip()
+    if not user_input or len(pass_input) < 8:
+        raise DatosInvalidos("Usuario requerido y contraseña de al menos 8 caracteres.")
+
+    encontrado = _buscar_por_usuario_o_correo(db, user_input)
+    if not encontrado or not verificar(pass_input, encontrado.contrasena):
+        raise CredencialesInvalidas("Usuario o contraseña incorrectos.")
+    if (encontrado.estado or "").lower() != "activo":
+        raise NoAutorizado("Esta cuenta está desactivada. Contacta al Administrador.")
+
+    rol_norm = rol_normalizado(encontrado.rol)   # contrato del frontend: "Administrador" | "Cajero"
+    # Migra contraseñas antiguas en texto plano (o con menos iteraciones) al hash actual
+    if necesita_rehash(encontrado.contrasena):
+        encontrado.contrasena = hashear(pass_input)
+    registrar_bitacora(db, encontrado.id_usuario, "SESION_INICIADA", f"Inicio de sesión correcto · Rol: {rol_norm}")
+    db.commit()
+    return {
+        "id_usuario": encontrado.id_usuario,
+        "nombre_usuario": encontrado.nombre_usuario,
+        "nombre": encontrado.nombre_usuario,   # lo usa menu.js para el avatar
+        "correo": encontrado.correo,
+        "rol": rol_norm,
+        "token": crear_token(encontrado),
+        "zona_horaria": NOMBRE_ZONA,           # config.js la usa para mostrar fechas
+    }
+
+
+def recuperar_contrasena(db: Session, usuario: str, codigo_maestro: str, nueva_contrasena: str) -> dict:
+    """El 403 por código incorrecto no es "sesión vencida" (config.js solo cierra sesión con 401)."""
+    codigo = (codigo_maestro or "").strip().encode("utf-8")
+    if not hmac.compare_digest(codigo, CODIGO_MAESTRO_RECUPERACION.encode("utf-8")):
+        raise NoAutorizado("El Código Maestro de recuperación es incorrecto.")
+
+    user_input = (usuario or "").strip()
+    nueva_pass = nueva_contrasena or ""   # sin strip: los espacios no cumplen la política (RF 1.1)
+    if not user_input:
+        raise DatosInvalidos("Escribe tu usuario o correo.")
+    validar_politica(nueva_pass)
+
+    encontrado = _buscar_por_usuario_o_correo(db, user_input)
+    if not encontrado:
+        raise NoEncontrado("No se encontró ningún usuario o correo registrado con ese dato.")
+    if (encontrado.estado or "").lower() != "activo":
+        raise NoAutorizado("Esta cuenta está desactivada. Contacta al Administrador.")
+
+    encontrado.contrasena = hashear(nueva_pass)
+    registrar_bitacora(db, encontrado.id_usuario, "RECUPERACION_CONTRASENA",
+                       f"Restablecimiento local de contraseña mediante Código Maestro para '{encontrado.nombre_usuario}'.")
+    db.commit()
+    return {"mensaje": f"Contraseña actualizada correctamente para {encontrado.nombre_usuario}. Ya puedes iniciar sesión."}

@@ -7,12 +7,27 @@ function esAdministrador() {
   return u && u.rol === "Administrador";
 }
 
+// "Leche entera · Lote LA-011126 · cad. 12/12/2026"
+function fechaCorta(iso) {
+  if (!iso) return "sin caducidad";
+  const [y, m, d] = iso.split("-");
+  return `cad. ${d}/${m}/${y}`;
+}
+
+function textoLote(l) {
+  return `${escaparHtml(l.insumo)} · Lote ${escaparHtml(l.codigo_lote)} · ${fechaCorta(l.caducidad)}`;
+}
+
 function obtenerLoteSeleccionado() {
   const id = parseInt(document.getElementById("select-lote").value, 10);
   return lotesDisponibles.find(l => l.id_lote === id) || null;
 }
 
-function actualizarInfoLote() {
+let consultaPrevia = 0;   // descarta respuestas viejas si el usuario sigue escribiendo
+
+// RF 11.1 / RF 11.2: el backend dice si la merma requerirá contraseña de Administrador;
+// el costo solo llega si el usuario es Administrador (el límite de $100 vive en el backend).
+async function actualizarInfoLote() {
   const lote = obtenerLoteSeleccionado();
   const box = document.getElementById("detalle-lote-box");
   const inputCant = document.getElementById("input-cantidad");
@@ -32,24 +47,37 @@ function actualizarInfoLote() {
     `Caducidad: ${lote.caducidad || "No perecedero"} (${lote.estado})`;
 
   const cant = parseFloat(inputCant.value) || 0;
-  const costoEst = cant * lote.costo_unitario_base;
+  let vista = { requiere_autorizacion: false };
+  if (cant > 0 && cant <= lote.cantidad_disponible) {
+    const turno = ++consultaPrevia;
+    try {
+      const resp = await fetch(`${API_ALMACEN}/mermas/previsualizar`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id_lote: lote.id_lote, cantidad: cant }),
+      });
+      if (resp.ok) vista = await resp.json();
+    } catch (e) { /* sin vista previa: el backend vuelve a validar al registrar */ }
+    if (turno !== consultaPrevia) return;
+  }
 
-  // RF 11.2: Cajero NO ve el valor monetario exacto, solo alerta si supera $100
   if (esAdministrador()) {
     costoAdminSpan.style.display = "inline";
-    costoAdminSpan.textContent = `Costo estimado: $${costoEst.toFixed(2)} MXN`;
+    costoAdminSpan.textContent = typeof vista.costo === "number" ? `Costo estimado: $${vista.costo.toFixed(2)} MXN` : "";
   } else {
     costoAdminSpan.style.display = "none";
-    if (costoEst > 100) {
+    if (typeof vista.limite !== "number") return;   // sin vista previa se queda el aviso general de la página
+    const limite = `$${vista.limite.toFixed(2)} MXN`;
+    if (vista.requiere_autorizacion) {
       banner.style.background = "#fdf2f0";
       banner.style.borderColor = "#f5b5ae";
       banner.style.color = "#b42318";
-      banner.innerHTML = "⚠️ Alerta: El valor de esta merma supera los <strong>$100.00 MXN</strong>. Se solicitará clave de Administrador al confirmar.";
+      banner.innerHTML = `⚠️ Alerta: El valor de esta merma supera los <strong>${limite}</strong>. Se solicitará clave de Administrador al confirmar.`;
     } else {
       banner.style.background = "#fef6e7";
       banner.style.borderColor = "#f2c97d";
       banner.style.color = "#7a4b00";
-      banner.innerHTML = "Atención: Mermas mayores a <strong>$100.00 MXN</strong> registradas por Cajero requieren autorización de Administrador.";
+      banner.innerHTML = `Atención: Mermas mayores a <strong>${limite}</strong> registradas por Cajero requieren autorización de Administrador.`;
     }
   }
 }
@@ -106,7 +134,7 @@ async function cargarDatosIniciales() {
   const select = document.getElementById("select-lote");
   select.innerHTML = `<option value="">-- Selecciona un insumo y lote --</option>` +
     lotesDisponibles.map(l =>
-      `<option value="${l.id_lote}">${escaparHtml(l.insumo)} · ${escaparHtml(l.codigo_lote)} (${l.cantidad_disponible} ${escaparHtml(l.unidad)}) [${l.estado}]</option>`
+      `<option value="${l.id_lote}">${textoLote(l)} · saldo ${l.cantidad_disponible} ${escaparHtml(l.unidad)} [${l.estado}]</option>`
     ).join("");
 
   // Preseleccionar si viene ?lote=ID desde caducidades.html
@@ -129,7 +157,7 @@ async function cargarDatosIniciales() {
     <tr>
       <td>${escaparHtml(m.fecha)}</td>
       <td><strong>${escaparHtml(m.insumo)}</strong></td>
-      <td>Lote #${m.id_lote || "—"}</td>
+      <td>${m.codigo_lote ? escaparHtml(m.codigo_lote) : "—"}</td>
       <td>${m.cantidad} ${escaparHtml(m.unidad)}</td>
       <td>${escaparHtml(m.motivo)}</td>
       <td>${escaparHtml(m.responsable)}</td>
@@ -164,7 +192,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     // RF 14: Cuadro de confirmación explícita antes de dar de baja
     mostrarConfirmacion({
       titulo: "Confirmar baja por merma",
-      mensaje: `¿Deseas descontar ${cantidad} ${lote.unidad} de "${lote.insumo}" (Lote #${lote.id_lote}) por motivo de ${motivo}?`,
+      mensaje: `¿Deseas descontar ${cantidad} ${lote.unidad} de "${lote.insumo}" (lote ${lote.codigo_lote}) por motivo de ${motivo}?`,
       textoConfirmar: "Sí, registrar merma",
       onConfirmar: async () => {
         try {

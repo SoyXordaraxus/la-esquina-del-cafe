@@ -4,11 +4,16 @@ routes/ventas.py  —  Endpoints de Caja y Cobro (Francisco)
 Capa de API/Controladores. Solo recibe, valida el formato y llama al servicio.
 
   GET  /api/ventas/productos-disponibles   -> catálogo para la pantalla Caja
+  POST /api/ventas/validar-comanda         -> cuántas unidades más caben por producto y comanda ajustada
   POST /api/ventas/cobrar                  -> registra la venta (ACID + PEPS)
   GET  /api/ventas/motivos-cancelacion     -> catálogo de motivos (RF 18)
   GET  /api/ventas/historial               -> lista de ventas (para ventas.html)
+  GET  /api/ventas/resumen                 -> tarjetas: brutas, cancelaciones/devoluciones, netas
+  GET  /api/ventas/corte?fecha=            -> corte de caja del día (efectivo esperado), Cajero o Admin
+  POST /api/ventas/corte/cerrar            -> cierra el corte con el efectivo contado, Cajero o Admin
   GET  /api/ventas/{id_venta}              -> detalle con precios e insumos usados (RF 3)
-  POST /api/ventas/{id_venta}/cancelar     -> cancelación/devolución, solo Admin (RF 9)
+  POST /api/ventas/{id_venta}/cancelar     -> cancelación de toda la venta, solo Admin (RF 9)
+  POST /api/ventas/{id_venta}/devolver     -> devolución de productos específicos, solo Admin (RF 9)
 
 En main.py (Osvaldo):
     from routes import ventas
@@ -36,17 +41,24 @@ from services.sesion import requiere_admin, usuario_actual
 from services.venta_service import (
     MENSAJE_STOCK,
     MOTIVOS_CANCELACION,
+    CorteYaCerrado,
     DatosInvalidos,
     NoAutorizado,
     NoEncontrado,
     StockInsuficiente,
     VentaYaCancelada,
+    calcular_corte,
     cancelar_venta,
+    cerrar_corte,
+    devolver_productos,
     listar_productos_disponibles,
     listar_ventas,
     obtener_venta,
     registrar_venta,
+    resumen_ventas,
+    validar_comanda,
 )
+from services.tiempo import hoy_local
 
 router = APIRouter(prefix="/api/ventas", tags=["Ventas (Caja)"])
 
@@ -69,6 +81,21 @@ class CancelacionEntrada(BaseModel):
     motivo: str              # uno de MOTIVOS_CANCELACION
 
 
+class RenglonDevolucion(BaseModel):
+    id_detalle: int
+    cantidad: int = Field(gt=0)
+
+
+class DevolucionEntrada(BaseModel):
+    motivo: str                                      # uno de MOTIVOS_CANCELACION (RF 18)
+    renglones: List[RenglonDevolucion] = Field(min_length=1)
+
+
+class CierreCorteEntrada(BaseModel):
+    efectivo_fisico: float = Field(ge=0)             # efectivo contado en la caja
+    fecha: Optional[date] = None                     # día del negocio; por omisión hoy
+
+
 # ---------- Endpoints ----------
 @router.get("/productos-disponibles", dependencies=[Depends(usuario_actual)])
 def productos_disponibles(db: Session = Depends(get_db)):
@@ -77,6 +104,19 @@ def productos_disponibles(db: Session = Depends(get_db)):
     'disponible', 'max_porciones' y su 'receta' [{id_insumo, cantidad}] (RF 7.1).
     """
     return listar_productos_disponibles(db)
+
+
+class ComandaEntrada(BaseModel):
+    detalles: List[DetalleCobro] = Field(default_factory=list)
+
+
+@router.post("/validar-comanda", dependencies=[Depends(usuario_actual)])
+def validar(datos: ComandaEntrada, db: Session = Depends(get_db)):
+    """
+    {"productos": {id: {max_adicional, disponible}}, "comanda_valida", "ajustada", "cambios"}.
+    La usa caja.js al agregar/quitar productos y en «Ajustar comanda» (RF 7, RF 7.1).
+    """
+    return validar_comanda(db, [d.model_dump() for d in datos.detalles])
 
 
 @router.post("/cobrar", status_code=201)
@@ -124,6 +164,34 @@ def historial(fecha: Optional[date] = None, limite: int = 100, db: Session = Dep
     return listar_ventas(db, fecha=fecha, limite=min(max(limite, 1), 500))
 
 
+@router.get("/resumen", dependencies=[Depends(requiere_admin)])
+def resumen(fecha: Optional[date] = None, limite: int = 100, db: Session = Depends(get_db)):
+    """Tarjetas del historial con los mismos filtros: brutas, cancelaciones/devoluciones y netas."""
+    return resumen_ventas(db, fecha=fecha, limite=min(max(limite, 1), 500))
+
+
+# Corte de caja: lo hace el Barista/Cajero desde Caja (Diseño v2.1, Módulo 8; CP-FUN-14);
+# el Administrador también lo consulta y puede cerrarlo desde Ventas.
+@router.get("/corte", dependencies=[Depends(usuario_actual)])
+def corte(fecha: Optional[date] = None, db: Session = Depends(get_db)):
+    """Corte de caja del día: efectivo esperado = ventas en efectivo - cancelaciones - devoluciones."""
+    return calcular_corte(db, fecha or hoy_local())
+
+
+@router.post("/corte/cerrar")
+def cerrar(datos: CierreCorteEntrada, db: Session = Depends(get_db), usuario: Usuario = Depends(usuario_actual)):
+    """
+    El responsable del corte es quien lo cierra (Cajero o Administrador).
+    200 -> corte guardado (con la diferencia); 409 -> ese día ya se cerró; 400 -> fecha futura.
+    """
+    try:
+        return cerrar_corte(db, datos.fecha or hoy_local(), usuario.id_usuario, datos.efectivo_fisico)
+    except CorteYaCerrado as error:
+        raise HTTPException(status_code=409, detail=str(error))
+    except DatosInvalidos as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+
 @router.get("/{id_venta}", dependencies=[Depends(requiere_admin)])
 def detalle_venta(id_venta: int, db: Session = Depends(get_db)):
     """Detalle con el precio cobrado y los insumos que realmente se descontaron."""
@@ -145,6 +213,26 @@ def cancelar(id_venta: int, datos: CancelacionEntrada, db: Session = Depends(get
     """
     try:
         return cancelar_venta(db, id_venta=id_venta, id_usuario=admin.id_usuario, motivo=datos.motivo)
+    except NoAutorizado as error:
+        raise HTTPException(status_code=403, detail=str(error))
+    except NoEncontrado as error:
+        raise HTTPException(status_code=404, detail=str(error))
+    except VentaYaCancelada as error:
+        raise HTTPException(status_code=409, detail=str(error))
+    except DatosInvalidos as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+@router.post("/{id_venta}/devolver")
+def devolver(id_venta: int, datos: DevolucionEntrada, db: Session = Depends(get_db), admin: Usuario = Depends(requiere_admin)):
+    """
+    Devuelve productos específicos (RF 9). Responde la venta actualizada.
+      200 -> devolución registrada; insumos a su lote (o a merma si caducó)
+      400 -> motivo o cantidades no válidas;  404 -> la venta no existe
+      409 -> la venta está cancelada o ya se devolvió completa
+    """
+    try:
+        return devolver_productos(db, id_venta=id_venta, id_usuario=admin.id_usuario, motivo=datos.motivo,
+                                  renglones=[r.model_dump() for r in datos.renglones])
     except NoAutorizado as error:
         raise HTTPException(status_code=403, detail=str(error))
     except NoEncontrado as error:

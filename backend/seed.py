@@ -1,11 +1,16 @@
-from datetime import date, datetime, timedelta
+from datetime import timedelta
 from database import SessionLocal, engine, Base
 from services.contrasenas import hashear
 from services.tiempo import ahora_utc, hoy_local
-from models import Usuario, Proveedor, Insumo, LoteInsumo, Producto, Receta, Venta, Merma, Bitacora
+from models import Usuario, Proveedor, Insumo, LoteInsumo, Producto, Receta, Merma, Bitacora
+from services.venta_service import registrar_venta
+from migraciones import aplicar_migraciones
 
-def poblar_base():
+def poblar_base(con_ventas: bool = True):
+    """Crea las tablas y carga los datos iniciales. con_ventas=False omite las ventas del
+    turno (para pruebas que necesitan una base sin ventas ni movimientos de venta)."""
     Base.metadata.create_all(engine)   # crea las tablas si no existen
+    aplicar_migraciones(engine)        # índices, triggers y ajustes que create_all no hace
     db = SessionLocal()
     try:
         # Evitar duplicar registros si ya se ejecutó antes
@@ -31,6 +36,7 @@ def poblar_base():
         db.add_all([admin, cajero])
         db.commit()
         db.refresh(admin)
+        db.refresh(cajero)
 
         # 2. Proveedor
         prov = Proveedor(
@@ -44,84 +50,95 @@ def poblar_base():
         db.commit()
         db.refresh(prov)
 
-        # 3. Insumos (coinciden con los diseños de Figma de Panel y Semáforo)
+        # 3. Insumos. Un solo insumo por concepto y sin unidades en el nombre: la unidad
+        # base (unidad_medida) ya la describe. Si el gramaje es la presentación, va entre
+        # paréntesis: "Yogur natural (envase de 150 g)".
         # Convención del catálogo (RF 2): unidad_medida = unidad base (g, ml, pza);
         # unidad_compra + factor_conversion = cómo se compra (1 kg = 1000 g).
         # Las cantidades de lote y el mínimo van en unidad base; costo_unitario va
-        # por unidad de compra (almacen.py calcula costo base = costo / factor).
-        insumos = [
-            Insumo(nombre="Arroz a granel", categoria="Abarrotes", unidad_medida="g", unidad_compra="kg", factor_conversion=1000, es_perecedero=False, minimo_reposicion=100000),
-            Insumo(nombre="Frijol negro a granel", categoria="Abarrotes", unidad_medida="g", unidad_compra="kg", factor_conversion=1000, es_perecedero=False, minimo_reposicion=100000),
-            Insumo(nombre="Leche entera 1 L", categoria="Lácteos", unidad_medida="pza", unidad_compra="pza", factor_conversion=1, es_perecedero=True, minimo_reposicion=100),
-            Insumo(nombre="Aceite vegetal 1 L", categoria="Abarrotes", unidad_medida="pza", unidad_compra="pza", factor_conversion=1, es_perecedero=False, minimo_reposicion=100),
-            Insumo(nombre="Azúcar a granel", categoria="Abarrotes", unidad_medida="g", unidad_compra="kg", factor_conversion=1000, es_perecedero=False, minimo_reposicion=50000),
-            Insumo(nombre="Yogur natural 150 g", categoria="Lácteos", unidad_medida="pza", unidad_compra="pza", factor_conversion=1, es_perecedero=True, minimo_reposicion=40),
-            Insumo(nombre="Café en grano 1 kg", categoria="Café", unidad_medida="g", unidad_compra="kg", factor_conversion=1000, es_perecedero=True, minimo_reposicion=3000),
-            Insumo(nombre="Queso crema", categoria="Lácteos", unidad_medida="g", unidad_compra="kg", factor_conversion=1000, es_perecedero=True, minimo_reposicion=2000),
-        ]
+        # por unidad de compra (costo base = costo / factor).
+        def insumo(nombre, categoria, base, compra, factor, perecedero, minimo):
+            return Insumo(nombre=nombre, categoria=categoria, unidad_medida=base, unidad_compra=compra,
+                          factor_conversion=factor, es_perecedero=perecedero, minimo_reposicion=minimo)
+
+        arroz    = insumo("Arroz a granel",                  "Abarrotes", "g",   "kg",  1000, False, 100000)
+        frijol   = insumo("Frijol negro a granel",           "Abarrotes", "g",   "kg",  1000, False, 100000)
+        aceite   = insumo("Aceite vegetal (botella de 1 L)", "Abarrotes", "pza", "pza", 1,    False, 100)
+        azucar   = insumo("Azúcar",                          "Abarrotes", "g",   "kg",  1000, False, 50000)
+        yogur    = insumo("Yogur natural (envase de 150 g)", "Lácteos",   "pza", "pza", 1,    True,  40)
+        q_crema  = insumo("Queso crema",                     "Lácteos",   "g",   "kg",  1000, True,  2000)
+        cafe     = insumo("Café molido",                     "Café",      "g",   "kg",  1000, False, 1000)
+        leche    = insumo("Leche entera",                    "Lácteos",   "ml",  "L",   1000, True,  3000)
+        jarabe   = insumo("Jarabe de vainilla",              "Abarrotes", "ml",  "L",   1000, False, 500)
+        pan      = insumo("Pan para panini",                 "Panadería", "pza", "paq", 10,   True,  10)
+        queso    = insumo("Queso para panini",               "Lácteos",   "g",   "kg",  1000, True,  500)
+        pastel   = insumo("Rebanada de pastel",              "Panadería", "pza", "pza", 1,    True,  5)
+        harina   = insumo("Harina de trigo",                 "Abarrotes", "g",   "kg",  1000, False, 2000)
+        mantequilla = insumo("Mantequilla",                  "Lácteos",   "g",   "kg",  1000, True,  500)
+        huevo    = insumo("Huevo",                           "Abarrotes", "pza", "cja", 30,   True,  12)
+        insumos = [arroz, frijol, aceite, azucar, yogur, q_crema, cafe, leche, jarabe, pan, queso, pastel,
+                   harina, mantequilla, huevo]
         db.add_all(insumos)
         db.commit()
         for ins in insumos:
             db.refresh(ins)
 
         hoy = hoy_local()
+        ahora = ahora_utc()
 
         # 4. Lotes PEPS (cantidades en unidad base; los vencidos quedan 'Caducado')
+        def lote(ins, recibida, disponible, costo, dias_cad, factura, estado="Vigente", fecha_entrada=None):
+            return LoteInsumo(
+                id_insumo=ins.id_insumo, id_proveedor=prov.id_proveedor,
+                cantidad_recibida=recibida, cantidad_disponible=disponible, costo_unitario=costo,
+                caducidad=hoy + timedelta(days=dias_cad), numero_factura=factura, estado=estado,
+                codigo_lote="L-" + factura.split("-")[1],   # FAC-1001 -> lote L-1001
+                fecha_entrada=fecha_entrada or ahora,
+            )
+
+        lote_leche_caducada = lote(leche, 1000, 600, 20.00, -2, "FAC-1003", "Caducado", ahora - timedelta(days=12))
+        lote_yogur_caducado = lote(yogur, 50, 24, 14.00, -1, "FAC-1006", "Caducado", ahora - timedelta(days=10))
         lotes = [
-            LoteInsumo(id_insumo=insumos[0].id_insumo, id_proveedor=prov.id_proveedor, cantidad_recibida=200000, cantidad_disponible=180000, costo_unitario=24.00, caducidad=hoy + timedelta(days=180), numero_factura="FAC-1001", estado="Disponible"),
-            LoteInsumo(id_insumo=insumos[1].id_insumo, id_proveedor=prov.id_proveedor, cantidad_recibida=150000, cantidad_disponible=110000, costo_unitario=32.00, caducidad=hoy + timedelta(days=150), numero_factura="FAC-1002", estado="Disponible"),
-            LoteInsumo(id_insumo=insumos[2].id_insumo, id_proveedor=prov.id_proveedor, cantidad_recibida=120, cantidad_disponible=100, costo_unitario=22.50, caducidad=hoy - timedelta(days=2), numero_factura="FAC-1003", estado="Caducado"),
-            LoteInsumo(id_insumo=insumos[3].id_insumo, id_proveedor=prov.id_proveedor, cantidad_recibida=160, cantidad_disponible=150, costo_unitario=38.00, caducidad=hoy + timedelta(days=200), numero_factura="FAC-1004", estado="Disponible"),
-            LoteInsumo(id_insumo=insumos[4].id_insumo, id_proveedor=prov.id_proveedor, cantidad_recibida=80000, cantidad_disponible=60000, costo_unitario=26.00, caducidad=hoy + timedelta(days=240), numero_factura="FAC-1005", estado="Disponible"),
-            LoteInsumo(id_insumo=insumos[5].id_insumo, id_proveedor=prov.id_proveedor, cantidad_recibida=50, cantidad_disponible=24, costo_unitario=14.00, caducidad=hoy - timedelta(days=1), numero_factura="FAC-1006", estado="Caducado"),
-            LoteInsumo(id_insumo=insumos[6].id_insumo, id_proveedor=prov.id_proveedor, cantidad_recibida=10000, cantidad_disponible=1500, costo_unitario=210.00, caducidad=hoy + timedelta(days=90), numero_factura="FAC-1007", estado="Disponible"),
-            LoteInsumo(id_insumo=insumos[7].id_insumo, id_proveedor=prov.id_proveedor, cantidad_recibida=5000, cantidad_disponible=2500, costo_unitario=65.00, caducidad=hoy + timedelta(days=4), numero_factura="FAC-1008", estado="Disponible"),
+            lote(arroz,   200000, 180000,  24.00, 180, "FAC-1001"),
+            lote(frijol,  150000, 110000,  32.00, 150, "FAC-1002"),
+            lote_leche_caducada,
+            lote(aceite,  160,    150,     38.00, 200, "FAC-1004"),
+            lote(azucar,  80000,  60000,   26.00, 240, "FAC-1005"),
+            lote_yogur_caducado,
+            lote(q_crema, 5000,   2500,    65.00, 4,   "FAC-1008"),
+            # costo_unitario por unidad de compra: $350/kg de café, $20/L de leche, etc.
+            lote(cafe,    5000,   5000,   350.00, 120, "FAC-1009"),
+            # Dos lotes vigentes de leche para ver el PEPS: se gasta primero el que caduca antes
+            lote(leche,   6000,   2000,    20.00, 3,   "FAC-1010", fecha_entrada=ahora - timedelta(days=3)),
+            lote(leche,   8000,   8000,    20.00, 10,  "FAC-1011"),
+            lote(jarabe,  2000,   2000,   100.00, 200, "FAC-1012"),
+            lote(pan,     40,     40,      60.00, 5,   "FAC-1013"),
+            lote(queso,   2000,   2000,   160.00, 15,  "FAC-1014"),
+            # Pastel: lote ya agotado a propósito -> aparece "Sin stock" en Caja
+            lote(pastel,  12,     0,       18.00, 2,   "FAC-1015", "Agotado"),
+            # Insumos del Panqué de mantequilla (casos del equipo evaluador)
+            lote(harina,  10000,  10000,   18.00, 120, "FAC-1016"),
+            lote(mantequilla, 2000, 2000, 180.00, 20,  "FAC-1017"),
+            # 32 huevos: las ventas del seed usan 2 y quedan 30 (3 panqués más -> 28.5)
+            lote(huevo,   32,     32,      90.00, 15,  "FAC-1018"),
         ]
         db.add_all(lotes)
         db.commit()
-        for l in lotes:
-            db.refresh(l)
 
-        # 5. Insumos de cafetería, productos y recetas
-        cafe    = Insumo(nombre="Café molido",        categoria="Café",      unidad_medida="g",   unidad_compra="kg",  factor_conversion=1000, es_perecedero=False, minimo_reposicion=1000)
-        leche   = Insumo(nombre="Leche entera",       categoria="Lácteos",   unidad_medida="ml",  unidad_compra="L",   factor_conversion=1000, es_perecedero=True,  minimo_reposicion=3000)
-        jarabe  = Insumo(nombre="Jarabe de vainilla", categoria="Abarrotes", unidad_medida="ml",  unidad_compra="L",   factor_conversion=1000, es_perecedero=False, minimo_reposicion=500)
-        pan     = Insumo(nombre="Pan para panini",    categoria="Panadería", unidad_medida="pza", unidad_compra="paq", factor_conversion=10,   es_perecedero=True,  minimo_reposicion=10)
-        queso   = Insumo(nombre="Queso para panini",  categoria="Lácteos",   unidad_medida="g",   unidad_compra="kg",  factor_conversion=1000, es_perecedero=True,  minimo_reposicion=500)
-        pastel  = Insumo(nombre="Rebanada de pastel", categoria="Panadería", unidad_medida="pza", unidad_compra="pza", factor_conversion=1,    es_perecedero=True,  minimo_reposicion=5)
-        db.add_all([cafe, leche, jarabe, pan, queso, pastel])
-        db.commit()
-        for i in (cafe, leche, jarabe, pan, queso, pastel):
-            db.refresh(i)
-
-        ahora = ahora_utc()
-        db.add_all([
-            # costo_unitario por unidad de compra: $350/kg de café, $20/L de leche, etc.
-            LoteInsumo(id_insumo=cafe.id_insumo,   id_proveedor=prov.id_proveedor, cantidad_recibida=5000, cantidad_disponible=5000, costo_unitario=350.00, caducidad=hoy + timedelta(days=120), numero_factura="FAC-1009", estado="Disponible"),
-            # Dos lotes de leche para ver el PEPS: se gasta primero el que caduca antes
-            LoteInsumo(id_insumo=leche.id_insumo,  id_proveedor=prov.id_proveedor, cantidad_recibida=6000, cantidad_disponible=2000, costo_unitario=20.00, fecha_entrada=ahora - timedelta(days=3), caducidad=hoy + timedelta(days=3),  numero_factura="FAC-1010", estado="Disponible"),
-            LoteInsumo(id_insumo=leche.id_insumo,  id_proveedor=prov.id_proveedor, cantidad_recibida=8000, cantidad_disponible=8000, costo_unitario=20.00, fecha_entrada=ahora,                      caducidad=hoy + timedelta(days=10), numero_factura="FAC-1011", estado="Disponible"),
-            LoteInsumo(id_insumo=jarabe.id_insumo, id_proveedor=prov.id_proveedor, cantidad_recibida=2000, cantidad_disponible=2000, costo_unitario=100.00, caducidad=hoy + timedelta(days=200), numero_factura="FAC-1012", estado="Disponible"),
-            LoteInsumo(id_insumo=pan.id_insumo,    id_proveedor=prov.id_proveedor, cantidad_recibida=40,   cantidad_disponible=40,   costo_unitario=60.00,  caducidad=hoy + timedelta(days=5),   numero_factura="FAC-1013", estado="Disponible"),
-            LoteInsumo(id_insumo=queso.id_insumo,  id_proveedor=prov.id_proveedor, cantidad_recibida=2000, cantidad_disponible=2000, costo_unitario=160.00, caducidad=hoy + timedelta(days=15),  numero_factura="FAC-1014", estado="Disponible"),
-            # Pastel: lote ya agotado a propósito -> aparece "Sin stock" en Caja
-            LoteInsumo(id_insumo=pastel.id_insumo, id_proveedor=prov.id_proveedor, cantidad_recibida=12,   cantidad_disponible=0,    costo_unitario=18.00,  caducidad=hoy + timedelta(days=2),   numero_factura="FAC-1015", estado="Agotado"),
-        ])
-        db.commit()
-
-        americano = Producto(nombre="Café americano", categoria="Bebidas calientes", precio_venta=35.00)
-        capuchino = Producto(nombre="Capuchino",      categoria="Bebidas calientes", precio_venta=45.00)
-        latte     = Producto(nombre="Latte",          categoria="Bebidas calientes", precio_venta=50.00)
-        frappe    = Producto(nombre="Frappé",         categoria="Bebidas frías",     precio_venta=60.00)
-        panini    = Producto(nombre="Panini",         categoria="Alimentos",         precio_venta=55.00)
-        pastel_p  = Producto(nombre="Pastel",         categoria="Alimentos",         precio_venta=40.00)
-        productos = [americano, capuchino, latte, frappe, panini, pastel_p]
+        # 5. Productos y recetas (cantidad por 1 unidad vendida, en unidad base)
+        americano = Producto(nombre="Café americano",       categoria="Bebidas calientes", precio_venta=35.00)
+        capuchino = Producto(nombre="Capuchino",            categoria="Bebidas calientes", precio_venta=45.00)
+        latte     = Producto(nombre="Latte",                categoria="Bebidas calientes", precio_venta=50.00)
+        frappe    = Producto(nombre="Frappé",               categoria="Bebidas frías",     precio_venta=60.00)
+        panini    = Producto(nombre="Panini",               categoria="Alimentos",         precio_venta=55.00)
+        pastel_p  = Producto(nombre="Pastel",               categoria="Alimentos",         precio_venta=40.00)
+        panque    = Producto(nombre="Panqué de mantequilla", categoria="Alimentos",        precio_venta=35.00)
+        productos = [americano, capuchino, latte, frappe, panini, pastel_p, panque]
         db.add_all(productos)
         db.commit()
         for p in productos:
             db.refresh(p)
 
-        # Recetas (cantidad por 1 unidad vendida, en unidad base)
         db.add_all([
             Receta(id_producto=americano.id_producto, id_insumo=cafe.id_insumo,   cantidad_necesaria=18),
             Receta(id_producto=capuchino.id_producto, id_insumo=cafe.id_insumo,   cantidad_necesaria=18),
@@ -134,23 +151,26 @@ def poblar_base():
             Receta(id_producto=panini.id_producto,    id_insumo=pan.id_insumo,    cantidad_necesaria=1),
             Receta(id_producto=panini.id_producto,    id_insumo=queso.id_insumo,  cantidad_necesaria=50),
             Receta(id_producto=pastel_p.id_producto,  id_insumo=pastel.id_insumo, cantidad_necesaria=1),
+            Receta(id_producto=panque.id_producto,    id_insumo=harina.id_insumo,      cantidad_necesaria=50),
+            Receta(id_producto=panque.id_producto,    id_insumo=mantequilla.id_insumo, cantidad_necesaria=20),
+            Receta(id_producto=panque.id_producto,    id_insumo=azucar.id_insumo,      cantidad_necesaria=25),
+            Receta(id_producto=panque.id_producto,    id_insumo=huevo.id_insumo,       cantidad_necesaria=0.5),
         ])
         db.commit()
 
-        # 6. Ventas del turno
-        ventas = [
-            Venta(id_usuario=admin.id_usuario, total=1850.00, forma_pago="Efectivo", monto_recibido=2000.00, cambio=150.00),
-            Venta(id_usuario=admin.id_usuario, total=1620.00, forma_pago="Tarjeta", monto_recibido=1620.00, cambio=0.00),
-            Venta(id_usuario=admin.id_usuario, total=1380.00, forma_pago="Efectivo", monto_recibido=1400.00, cambio=20.00),
-        ]
-        db.add_all(ventas)
-        db.commit()
+        # 6. Ventas del turno: ventas reales con detalle y consumo PEPS (mismo servicio
+        # que usa Caja). Solo usan el Panqué para no alterar café, leche ni pan.
+        if con_ventas:
+            id_panque = panque.id_producto
+            registrar_venta(db, cajero.id_usuario, "Efectivo", 100.00, [{"id_producto": id_panque, "cantidad": 2}])
+            registrar_venta(db, cajero.id_usuario, "Tarjeta externa", None, [{"id_producto": id_panque, "cantidad": 1}])
+            registrar_venta(db, cajero.id_usuario, "Efectivo", 35.00, [{"id_producto": id_panque, "cantidad": 1}])
 
         # 7. Mermas del mes
         mermas = [
-            Merma(id_insumo=insumos[2].id_insumo, id_lote=lotes[2].id_lote, id_usuario=admin.id_usuario, autorizado_por=admin.id_usuario,
-                  cantidad=8, costo_perdida=180.00, motivo="Caducidad", notas="Caducidad en refrigerador"),
-            Merma(id_insumo=insumos[5].id_insumo, id_lote=lotes[5].id_lote, id_usuario=admin.id_usuario, autorizado_por=admin.id_usuario,
+            Merma(id_insumo=leche.id_insumo, id_lote=lote_leche_caducada.id_lote, id_usuario=admin.id_usuario, autorizado_por=admin.id_usuario,
+                  cantidad=400, costo_perdida=8.00, motivo="Caducidad", notas="Caducidad en refrigerador"),
+            Merma(id_insumo=yogur.id_insumo, id_lote=lote_yogur_caducado.id_lote, id_usuario=admin.id_usuario, autorizado_por=admin.id_usuario,
                   cantidad=10, costo_perdida=140.00, motivo="Daño en empaque", notas="Empaque dañado / caducado"),
         ]
         db.add_all(mermas)

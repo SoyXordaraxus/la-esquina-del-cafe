@@ -8,6 +8,7 @@
    2. Base                      6. Tarjetas de producto (Caja)
    3. Barra superior            7. Panel Comanda (Caja)
    4. Menú lateral + layout     8. Modales (M1, M2, M3, M4) y toast
+                                9. Diseño adaptable (tablas, tarjetas y modales)
    ========================================================= */
 
 /* ---------- 1. Variables (paleta de Figma) ---------- */
@@ -172,14 +173,15 @@ a.btn:hover, a.btn:focus, a.btn:active { text-decoration: none; }
 
 /* Botones dentro de una tabla: centrados en la fila y sin desbordar la celda */
 td .btn { vertical-align: middle; margin: 2px 0; }
-/* Columna de Acciones con varios botones (Editar · Desactivar/Activar · Eliminar) */
-td.acciones-fila { white-space: nowrap; }
+/* Columna de Acciones con varios botones (Editar · Desactivar/Activar · Eliminar):
+   los botones van en .acciones-botones (sección 9) y bajan de línea si no caben */
 td.acciones-fila .btn { padding: 8px 14px; font-size: 0.85rem; }
-td.acciones-fila > * + * { margin-left: 6px; }
 /* Botón deshabilitado con motivo: el <span> recibe el cursor para que el tooltip
    (title) se vea en todos los navegadores, aunque el botón esté disabled */
 .btn-con-motivo { display: inline-block; cursor: not-allowed; }
 .btn-con-motivo .btn:disabled { pointer-events: none; }
+/* Eliminar con historial: se puede tocar y abre el diálogo que explica por qué y ofrece Desactivar */
+.btn-eliminar-con-historial { opacity: 0.7; cursor: help; }
 
 label { display: block; font-size: 0.8rem; color: var(--texto-suave); margin-bottom: 4px; }
 /* Todos los campos de texto comparten estilo (antes faltaban email, search, tel...) */
@@ -275,11 +277,15 @@ th { color: var(--texto-suave); font-size: 0.74rem; text-transform: uppercase; l
   background: #fff; border-radius: var(--radio);
   width: 100%; max-width: 440px; max-height: 92vh; overflow-y: auto;
   padding: 24px; box-shadow: 0 10px 40px rgba(0, 0, 0, 0.3);
+  min-width: 0; overflow-x: hidden; overscroll-behavior: contain;
+  overflow-wrap: break-word;   /* textos largos (nombres, lotes) no ensanchan el modal */
 }
+/* En el celular 100vh incluye la barra del navegador: dvh es el alto visible real */
+@supports (height: 100dvh) { .modal { max-height: 92dvh; } }
 .modal h2 { font-size: 1.25rem; font-weight: 600; margin-bottom: 12px; color: var(--cafe-oscuro); }
 .modal p { line-height: 1.5; }
 .modal-nota { font-size: 0.82rem; color: var(--texto-suave); margin-top: 8px; }
-.modal-acciones { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; }
+.modal-acciones { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin-top: 20px; }
 
 /* Cobro (M3) */
 .cobro-total { background: var(--panel); border-radius: 10px; padding: 14px 16px; margin-bottom: 16px; }
@@ -297,12 +303,42 @@ th { color: var(--texto-suave); font-size: 0.74rem; text-transform: uppercase; l
 .cambio strong { font-size: 1.4rem; color: var(--verde); }
 .error-campo { color: var(--rojo); font-size: 0.8rem; margin-top: 4px; }
 
-.toast {
+.contenedor-toast {
   position: fixed; right: 24px; bottom: 24px; z-index: 1100;
+  max-width: calc(100vw - 48px);
+  display: flex; flex-direction: column; gap: 8px; align-items: flex-end;
+  pointer-events: none;   /* no bloquea clics: el aviso desaparece solo */
+}
+.toast {
   background: var(--cafe-oscuro); color: #fff;
-  padding: 14px 20px; border-radius: 10px; font-size: 0.9rem;
+  padding: 14px 20px; border-radius: 10px; font-size: 0.95rem; font-weight: 600;
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
 }
+.toast-ok { background: var(--verde, #2E7D32); }
+.toast-error { background: var(--rojo, #C62828); }
+.toast-aviso { background: #B45309; }
+
+/* Cobro rápido (RF 16): un toque cobra */
+.cobro-rapido { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 6px 0 14px; }
+.cobro-rapido .btn { padding: 14px; font-size: 1rem; }
+.billetes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 14px; }
+.billetes .btn { padding: 12px 0; font-size: 1rem; }
+.billetes .btn:disabled, .cobro-rapido .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.cobro-otro { border-top: 1px solid var(--borde); padding-top: 12px; }
+.cobro-otro > summary { cursor: pointer; font-weight: 600; color: var(--texto-suave); margin-bottom: 10px; }
+
+/* ---------- 9. Diseño adaptable (tablas, tarjetas y modales) ---------- */
+/* Toda tabla de datos va dentro de <div class="tabla-contenedor">: si no cabe, se
+   desplaza de lado DENTRO de su tarjeta y la página no se sale de la pantalla. */
+.tabla-contenedor {
+  width: 100%; max-width: 100%;
+  overflow-x: auto; -webkit-overflow-scrolling: touch;
+}
+/* Botones de la columna Acciones: bajan de línea en vez de ensanchar la tabla */
+.acciones-botones { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.acciones-botones .btn { white-space: nowrap; margin: 0; }
+/* Hijos de grids/flex: pueden encogerse por debajo del ancho de su contenido */
+.card, .pantalla { min-width: 0; max-width: 100%; }
 
 /* ---------- Responsivo ---------- */
 @media (max-width: 1100px) {
@@ -323,4 +359,12 @@ th { color: var(--texto-suave); font-size: 0.74rem; text-transform: uppercase; l
 @media (max-width: 600px) {
   .productos-grid { grid-template-columns: repeat(2, 1fr); }
   .topbar-usuario-texto { display: none; }
+}
+@media (max-width: 480px) {
+  .pantalla { padding: 16px 12px; }
+  .card { padding: 14px 12px; }
+  .modal-fondo { padding: 10px; }
+  .modal { padding: 18px 16px; }
+  .topbar { padding: 0 12px; }
+  .topbar-der { gap: 10px; }
 }

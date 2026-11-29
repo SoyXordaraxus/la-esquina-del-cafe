@@ -5,20 +5,13 @@
 
 const API_URL = `${API_BASE}/api/ventas`;
 
-// Catálogo local de respaldo (se usa si el backend aún no está encendido)
-const CATALOGO_RESPALDO = [
-  { id_producto: 1, nombre: "Café americano", categoria: "Bebidas calientes", precio: 35.00, disponible: true },
-  { id_producto: 2, nombre: "Capuchino",      categoria: "Bebidas calientes", precio: 45.00, disponible: true },
-  { id_producto: 3, nombre: "Latte",          categoria: "Bebidas calientes", precio: 50.00, disponible: true },
-  { id_producto: 4, nombre: "Chocolate",      categoria: "Bebidas calientes", precio: 45.00, disponible: true },
-  { id_producto: 5, nombre: "Frappé",         categoria: "Bebidas frías",     precio: 60.00, disponible: true },
-  { id_producto: 6, nombre: "Latte frío",     categoria: "Bebidas frías",     precio: 52.00, disponible: true },
-  { id_producto: 7, nombre: "Panini",         categoria: "Alimentos",         precio: 55.00, disponible: true },
-  { id_producto: 8, nombre: "Pastel",         categoria: "Alimentos",         precio: 40.00, disponible: false } // Sin stock (RF 7.1)
-];
+// Sin catálogo simulado: si el backend no responde, Caja lo dice y no permite cobrar
+// (mostrar precios inventados ocultaría el error real).
+const MENSAJE_SIN_MENU = "No se pudo cargar el menú; verifica que el sistema esté encendido.";
 
 let productos = [];
-let stockInsumos = null;   // { id_insumo: cantidad vigente } desde el backend; null = sin datos (modo local)
+let disponibilidad = {};  // { id_producto: unidades MÁS que caben } según POST /validar-comanda (backend)
+let menuCargado = false;  // false = el backend no respondió: no se puede cobrar
 let categoriaActual = "Bebidas calientes";
 let comanda = []; // [{ id_producto, nombre, precio, cantidad }]
 
@@ -27,61 +20,93 @@ document.addEventListener("DOMContentLoaded", () => {
   configurarEventos();
 });
 
-// 1. Cargar productos desde FastAPI o usar respaldo local
+// 1. Cargar productos desde FastAPI. Si no responde: aviso y cobro deshabilitado.
 async function cargarProductos() {
   try {
     const resp = await fetch(`${API_URL}/productos-disponibles`);
     if (!resp.ok) throw new Error("Backend no disponible");
     const data = await resp.json();
     productos = data.productos || [];
-    stockInsumos = data.stock_insumos || {};
+    // Con la comanda vacía, lo que cabe es max_porciones; si ya hay comanda, lo calcula el backend
+    disponibilidad = Object.fromEntries(productos.map(p => [p.id_producto, p.disponible ? (p.max_porciones || 0) : 0]));
+    menuCargado = true;
   } catch (e) {
-    console.warn("Usando catálogo local de prueba en Caja:", e.message);
-    productos = CATALOGO_RESPALDO;
-    stockInsumos = null;
+    productos = [];
+    disponibilidad = {};
+    menuCargado = false;
   }
+  actualizarEstadoMenu();
+  if (menuCargado && comanda.length) await validarComanda();
   renderizarProductos();
   renderizarComanda();
 }
 
+function actualizarEstadoMenu() {
+  const btnCobrar = document.getElementById("btn-abrir-cobro");
+  if (btnCobrar) {
+    btnCobrar.disabled = !menuCargado;
+    btnCobrar.title = menuCargado ? "" : MENSAJE_SIN_MENU;
+  }
+  const alerta = document.getElementById("alerta-stock");
+  if (!menuCargado) {
+    alerta.textContent = MENSAJE_SIN_MENU;
+    alerta.style.display = "block";
+  } else if (alerta.textContent === MENSAJE_SIN_MENU) {
+    alerta.style.display = "none";
+  }
+}
+
 // ---------------------------------------------------------------
-// Disponibilidad en pantalla (RF 7.1). Es solo una ayuda: el backend
-// vuelve a validar el stock al cobrar dentro de la transacción (RF 7).
+// Disponibilidad en pantalla (RF 7.1). La calcula el backend con la comanda
+// completa (POST /api/ventas/validar-comanda): los productos comparten insumos,
+// así que si la leche alcanza para 10 y ya hay 6 lattes, solo caben 4 capuchinos.
+// Aquí solo se pinta; el cobro vuelve a validar todo dentro de la transacción (RF 7).
 // ---------------------------------------------------------------
 function buscarProducto(idProducto) {
   return productos.find(p => p.id_producto === idProducto) || null;
 }
 
-// Insumos que ya consume TODA la comanda: { id_insumo: cantidad }
-function consumoComanda() {
-  const consumo = {};
-  comanda.forEach(item => {
-    const prod = buscarProducto(item.id_producto);
-    ((prod && prod.receta) || []).forEach(r => {
-      consumo[r.id_insumo] = (consumo[r.id_insumo] || 0) + r.cantidad * item.cantidad;
-    });
-  });
-  return consumo;
+function detallesComanda() {
+  return comanda.map(item => ({ id_producto: item.id_producto, cantidad: item.cantidad }));
 }
 
-// Cuántas unidades MÁS de este producto caben con lo que ya lleva la comanda.
-// Los productos comparten insumos: si la leche alcanza para 10 y ya hay 6 lattes,
-// solo caben 4 capuchinos.
-function cuantosMasCaben(prod) {
-  if (!prod) return Infinity;
-  if (!prod.disponible) return 0;
-  if (stockInsumos === null || !Array.isArray(prod.receta)) return Infinity;   // modo local sin backend
-  if (prod.receta.length === 0) return 0;
-  const consumo = consumoComanda();
-  let maximo = Infinity;
-  prod.receta.forEach(r => {
-    if (r.cantidad <= 0) return;
-    const restante = (stockInsumos[r.id_insumo] || 0) - (consumo[r.id_insumo] || 0);
-    // pequeño margen para errores de redondeo con decimales (0.1 + 0.2)
-    const caben = Math.floor(restante / r.cantidad + 1e-9);
-    maximo = Math.min(maximo, Math.max(caben, 0));
-  });
-  return maximo;
+let turnoValidacion = 0;
+async function validarComanda() {
+  const turno = ++turnoValidacion;
+  try {
+    const resp = await fetch(`${API_URL}/validar-comanda`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ detalles: detallesComanda() }),
+    });
+    if (!resp.ok) return null;
+    const data = await resp.json();
+    if (turno === turnoValidacion) {
+      disponibilidad = Object.fromEntries(Object.entries(data.productos || {}).map(([id, d]) => [Number(id), d.max_adicional]));
+    }
+    return data;
+  } catch (e) {
+    return null;   // sin respuesta se conserva lo último conocido; el cobro valida de nuevo
+  }
+}
+
+// Unidades MÁS de este producto que caben (dato del backend)
+function maximoAdicional(prod) {
+  if (!prod || !prod.disponible) return 0;
+  const valor = disponibilidad[prod.id_producto];
+  return typeof valor === "number" ? valor : 0;
+}
+
+// Las acciones sobre la comanda se encadenan: cada una espera la validación de la anterior
+let colaComanda = Promise.resolve();
+function enCola(accion) {
+  colaComanda = colaComanda.then(accion).catch(() => {});
+  return colaComanda;
+}
+
+// Avisos no bloqueantes (toast de menu.js): no hay que cerrarlos, así no suman toques (RF 16)
+function avisar(texto, tipo = "ok") {
+  if (typeof mostrarToast === "function") mostrarToast(texto, tipo);
 }
 
 function cantidadEnComanda(idProducto) {
@@ -103,6 +128,11 @@ function renderizarProductos() {
   const grid = document.getElementById("productos-grid");
   grid.innerHTML = "";
 
+  if (!menuCargado) {
+    grid.innerHTML = `<p style="color:#b91c1c;">${MENSAJE_SIN_MENU}</p>`;
+    return;
+  }
+
   const filtrados = productos.filter(p => p.categoria === categoriaActual);
 
   if (filtrados.length === 0) {
@@ -114,7 +144,7 @@ function renderizarProductos() {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "btn-producto";
-    const caben = cuantosMasCaben(prod);
+    const caben = maximoAdicional(prod);
     const agotado = caben <= 0;
     btn.disabled = agotado;
 
@@ -145,46 +175,46 @@ function escaparTexto(t) {
 }
 
 function agregarAComanda(producto) {
-  ocultarAlertaStock();
-  if (cuantosMasCaben(producto) < 1) {
-    mostrarAvisoStock(producto);
-    renderizarProductos();
-    return;
-  }
-  const existente = comanda.find(item => item.id_producto === producto.id_producto);
-
-  if (existente) {
-    existente.cantidad += 1;
-  } else {
-    comanda.push({
-      id_producto: producto.id_producto,
-      nombre: producto.nombre,
-      precio: producto.precio,
-      cantidad: 1
-    });
-  }
-  renderizarComanda();
+  return enCola(async () => {
+    ocultarAlertaStock();
+    if (maximoAdicional(producto) < 1) {
+      mostrarAvisoStock(producto);
+      renderizarProductos();
+      return;
+    }
+    const existente = comanda.find(item => item.id_producto === producto.id_producto);
+    if (existente) {
+      existente.cantidad += 1;
+    } else {
+      comanda.push({ id_producto: producto.id_producto, nombre: producto.nombre, precio: producto.precio, cantidad: 1 });
+    }
+    await validarComanda();
+    renderizarComanda();
+  });
 }
 
 function cambiarCantidad(idProducto, delta) {
-  ocultarAlertaStock();
-  const idx = comanda.findIndex(item => item.id_producto === idProducto);
-  if (idx === -1) return;
+  return enCola(async () => {
+    ocultarAlertaStock();
+    const idx = comanda.findIndex(item => item.id_producto === idProducto);
+    if (idx === -1) return;
 
-  if (delta > 0) {
-    const prod = buscarProducto(idProducto);
-    if (prod && cuantosMasCaben(prod) < delta) {
-      mostrarAvisoStock(prod);
-      renderizarComanda();
-      return;
+    if (delta > 0) {
+      const prod = buscarProducto(idProducto);
+      if (prod && maximoAdicional(prod) < delta) {
+        mostrarAvisoStock(prod);
+        renderizarComanda();
+        return;
+      }
     }
-  }
 
-  comanda[idx].cantidad += delta;
-  if (comanda[idx].cantidad <= 0) {
-    comanda.splice(idx, 1);
-  }
-  renderizarComanda();
+    comanda[idx].cantidad += delta;
+    if (comanda[idx].cantidad <= 0) {
+      comanda.splice(idx, 1);
+    }
+    await validarComanda();
+    renderizarComanda();
+  });
 }
 
 // 4. Actualizar tabla de comanda y total en tiempo real
@@ -211,7 +241,7 @@ function renderizarComanda() {
     const subtotal = item.precio * item.cantidad;
     total += subtotal;
 
-    const sinMas = cuantosMasCaben(buscarProducto(item.id_producto)) < 1;
+    const sinMas = maximoAdicional(buscarProducto(item.id_producto)) < 1;
     const tr = document.createElement("tr");
     tr.innerHTML = `
       <td><strong>${escaparTexto(item.nombre)}</strong></td>
@@ -237,6 +267,28 @@ function calcularTotal() {
 
 function ocultarAlertaStock() {
   document.getElementById("alerta-stock").style.display = "none";
+  const btn = document.getElementById("btn-ajustar-comanda");
+  if (btn) btn.style.display = "none";
+}
+
+// RF 7: tras un rechazo por stock, el backend devuelve la comanda reducida a lo que
+// alcanza con el inventario actual (en orden de captura); aquí solo se aplica.
+function ajustarComanda() {
+  return enCola(async () => {
+    const data = await validarComanda();
+    if (!data) {
+      avisar("No se pudo consultar el inventario; intenta de nuevo.", "error");
+      return;
+    }
+    const porId = Object.fromEntries(comanda.map(item => [item.id_producto, item]));
+    comanda = (data.ajustada || []).map(r => ({ ...porId[r.id_producto], cantidad: r.cantidad }));
+    await validarComanda();
+    ocultarAlertaStock();
+    renderizarComanda();
+    const cambios = (data.cambios || []).map(c => c.despues > 0 ? `${c.nombre}: ${c.antes} → ${c.despues}` : `${c.nombre}: se quitó`);
+    avisar(cambios.length ? `Comanda ajustada a lo disponible (${cambios.join(", ")}).` : "La comanda ya cabe en el inventario actual.",
+           cambios.length ? "aviso" : "ok");
+  });
 }
 
 // 5. Configurar eventos de categorías, cancelar (M1) y cobro (M3)
@@ -265,31 +317,32 @@ function configurarEventos() {
           renderizarComanda();
         }
       });
-    } else if (confirm("¿Desea cancelar la comanda actual?")) {
-      comanda = [];
-      renderizarComanda();
     }
   });
 
   // Botón Cobrar -> abre Modal M3_Cobro
-  document.getElementById("btn-abrir-cobro").addEventListener("click", () => {
-    if (comanda.length === 0) {
-      alert("Agrega al menos un producto a la comanda antes de cobrar.");
-      return;
+  document.getElementById("btn-abrir-cobro").addEventListener("click", abrirCobro);
+  document.getElementById("btn-ajustar-comanda").addEventListener("click", ajustarComanda);
+  document.getElementById("btn-corte-caja").addEventListener("click", abrirCorteCaja);
+  document.getElementById("btn-confirmar-corte").addEventListener("click", pedirConfirmacionCorteCaja);
+  document.getElementById("corte-fisico-caja").addEventListener("input", mostrarDiferenciaCorte);
+
+  // RF 16: botones que cobran en un solo toque
+  document.getElementById("btn-pago-exacto").addEventListener("click", () =>
+    procesarVenta({ formaPago: "Efectivo", monto: calcularTotal() }));
+  document.getElementById("btn-pago-tarjeta").addEventListener("click", () =>
+    procesarVenta({ formaPago: "Tarjeta externa" }));
+  document.querySelectorAll(".btn-billete").forEach(btn => {
+    btn.addEventListener("click", () =>
+      procesarVenta({ formaPago: "Efectivo", monto: parseFloat(btn.dataset.billete) }));
+  });
+
+  // Enter en el monto recibido confirma el cobro
+  document.getElementById("input-recibido").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      procesarVenta();
     }
-
-    const total = calcularTotal();
-    document.getElementById("modal-total-texto").textContent = `Total a cobrar: $${total.toFixed(2)}`;
-    document.getElementById("input-recibido").value = total.toFixed(2);
-    document.getElementById("texto-cambio").textContent = "Cambio: $0.00";
-    document.getElementById("error-cobro").style.display = "none";
-
-    // Efectivo marcado por defecto (cobro en <= 3 clics, RF 16)
-    document.querySelector('input[name="forma_pago"][value="Efectivo"]').checked = true;
-    document.getElementById("bloque-efectivo").style.display = "block";
-    document.getElementById("nota-tarjeta").style.display = "none";
-
-    abrirModal("modal-cobro");
   });
 
   // Cambio de forma de pago (Efectivo vs Tarjeta externa)
@@ -322,19 +375,71 @@ function configurarEventos() {
   document.getElementById("btn-confirmar-pago").addEventListener("click", procesarVenta);
 }
 
-// 6. Enviar venta al servidor FastAPI
-let cobroEnCurso = false;   // evita cobrar dos veces si se hace doble clic en "Confirmar pago"
-
-async function procesarVenta() {
-  if (cobroEnCurso) return;
+// 5b. Abrir el modal de cobro (M3)
+function abrirCobro() {
+  if (comanda.length === 0) {
+    avisar("Agrega al menos un producto a la comanda antes de cobrar.", "aviso");
+    return;
+  }
 
   const total = calcularTotal();
-  const formaPago = document.querySelector('input[name="forma_pago"]:checked').value;
+  document.getElementById("modal-total-texto").textContent = `Total a cobrar: $${total.toFixed(2)}`;
+  document.getElementById("input-recibido").value = total.toFixed(2);
+  document.getElementById("texto-cambio").textContent = "Cambio: $0.00";
+  document.getElementById("error-cobro").style.display = "none";
+
+  // Efectivo marcado por defecto en la captura manual
+  document.querySelector('input[name="forma_pago"][value="Efectivo"]').checked = true;
+  document.getElementById("bloque-efectivo").style.display = "block";
+  document.getElementById("nota-tarjeta").style.display = "none";
+
+  // Billetes rápidos: solo los que alcanzan para el total
+  document.querySelectorAll(".btn-billete").forEach(btn => {
+    const alcanza = parseFloat(btn.dataset.billete) >= total;
+    btn.disabled = !alcanza;
+    btn.title = alcanza ? `Cobrar en efectivo con $${btn.dataset.billete} (cambio $${(parseFloat(btn.dataset.billete) - total).toFixed(2)})` : "No alcanza para el total";
+  });
+
+  abrirModal("modal-cobro");
+}
+
+// 6. Enviar venta al servidor FastAPI
+let cobroEnCurso = false;   // evita cobrar dos veces (doble toque en cualquier botón de cobro)
+
+function botonesCobro() {
+  return ["btn-confirmar-pago", "btn-pago-exacto", "btn-pago-tarjeta"]
+    .map(id => document.getElementById(id))
+    .concat([...document.querySelectorAll(".btn-billete")]);
+}
+
+function bloquearCobro(bloquear) {
+  const total = calcularTotal();
+  botonesCobro().forEach(btn => {
+    if (!btn) return;
+    const billete = btn.dataset && btn.dataset.billete ? parseFloat(btn.dataset.billete) : null;
+    btn.disabled = bloquear || (billete !== null && billete < total);
+  });
+}
+
+// opciones = { formaPago, monto } desde los botones rápidos; sin opciones usa la captura manual
+async function procesarVenta(opciones = {}) {
+  if (cobroEnCurso) return;
+  if (!menuCargado) {
+    const errorSinMenu = document.getElementById("error-cobro");
+    errorSinMenu.textContent = MENSAJE_SIN_MENU;
+    errorSinMenu.style.display = "block";
+    return;
+  }
+
+  const total = calcularTotal();
+  const formaPago = opciones.formaPago || document.querySelector('input[name="forma_pago"]:checked').value;
   const errorEl = document.getElementById("error-cobro");
   let montoRecibido = total;
 
   if (formaPago === "Efectivo") {
-    montoRecibido = parseFloat(document.getElementById("input-recibido").value) || 0;
+    montoRecibido = opciones.monto !== undefined
+      ? opciones.monto
+      : (parseFloat(document.getElementById("input-recibido").value) || 0);
     if (montoRecibido < total) {
       errorEl.textContent = "El monto recibido es menor al total a cobrar.";
       errorEl.style.display = "block";
@@ -352,11 +457,10 @@ async function procesarVenta() {
     }))
   };
 
-  const btnConfirmar = document.getElementById("btn-confirmar-pago");
   cobroEnCurso = true;
-  btnConfirmar.disabled = true;
+  bloquearCobro(true);
 
-  // --- Paso 1: llamar al servidor. Solo si NO hay conexión se simula la venta ---
+  // --- Paso 1: llamar al servidor. Sin conexión no se registra nada ni se simula ---
   let resp;
   try {
     resp = await fetch(`${API_URL}/cobrar`, {
@@ -366,13 +470,10 @@ async function procesarVenta() {
     });
   } catch (err) {
     cobroEnCurso = false;
-    btnConfirmar.disabled = false;
-    // Modo prueba sin backend encendido
-    cerrarModal("modal-cobro");
-    const cambioLocal = formaPago === "Efectivo" ? (montoRecibido - total) : 0;
-    alert(`[MODO LOCAL SIN BACKEND]\nVenta simulada por $${total.toFixed(2)}\nCambio: $${cambioLocal.toFixed(2)}`);
-    comanda = [];
-    renderizarComanda();
+    bloquearCobro(false);
+    // La comanda se conserva: el cajero puede reintentar cuando el sistema responda
+    errorEl.textContent = "No se pudo conectar con el sistema; la venta no se registró. La comanda se conserva.";
+    errorEl.style.display = "block";
     return;
   }
 
@@ -384,24 +485,136 @@ async function procesarVenta() {
     data = {};
   }
   cobroEnCurso = false;
-  btnConfirmar.disabled = false;
+  bloquearCobro(false);
 
   // --- Paso 3: el servidor rechazó la venta (falta de insumos, datos inválidos, error) ---
   if (!resp.ok) {
+    // RF 7: el cobro se detiene, no se descuenta nada y la comanda se conserva intacta
     cerrarModal("modal-cobro");
     const alertaStock = document.getElementById("alerta-stock");
     // 409 sin stock, 400 datos inválidos, 422 de validación o 500: siempre texto legible
-    alertaStock.textContent = mensajeError(data, "No se realizó el cobro. Revise la comanda e intente de nuevo.", resp.status);
+    let texto = mensajeError(data, "No se realizó el cobro. Revise la comanda e intente de nuevo.", resp.status);
+    if (resp.status === 409 && Array.isArray(data.faltantes) && data.faltantes.length) {
+      texto += " Falta: " + data.faltantes.map(f =>
+        `${f.insumo} (hay ${f.disponible} ${f.unidad || ""}, se necesitan ${f.necesario})`.replace(/\s+\)/, ")")).join("; ") + ".";
+    }
+    alertaStock.textContent = texto;
     alertaStock.style.display = "block";
-    cargarProductos();   // vuelve a pedir el catálogo: los productos sin stock se ponen en gris
+    document.getElementById("btn-ajustar-comanda").style.display = resp.status === 409 ? "block" : "none";
+    await cargarProductos();   // vuelve a pedir el catálogo: los productos sin stock se ponen en gris
+    alertaStock.style.display = "block";
     return;
   }
 
-  // --- Paso 4: venta exitosa ---
+  // --- Paso 4: venta exitosa (aviso que desaparece solo: no requiere otro toque) ---
   cerrarModal("modal-cobro");
-  const cambio = formaPago === "Efectivo" ? (montoRecibido - total) : 0;
-  alert(`Venta #${data.id_venta || "OK"} registrada correctamente.\nCambio: $${cambio.toFixed(2)}`);
+  const cambio = typeof data.cambio === "number" ? data.cambio : (formaPago === "Efectivo" ? (montoRecibido - total) : 0);
+  avisar(formaPago === "Efectivo"
+    ? `Venta #${data.id_venta} registrada · Cambio: $${cambio.toFixed(2)}`
+    : `Venta #${data.id_venta} registrada · Pago con tarjeta`, "ok");
   comanda = [];
   renderizarComanda();
   cargarProductos();
+}
+
+// =========================================================
+// 7. Corte de caja del día (lo cierra el Barista/Cajero; el backend calcula todo)
+// =========================================================
+let corteCaja = null;
+let corteCajaEnCurso = false;
+
+function pesos(n) {
+  return `$${Number(n).toFixed(2)}`;
+}
+
+async function abrirCorteCaja() {
+  const errorEl = document.getElementById("error-corte-caja");
+  errorEl.style.display = "none";
+  try {
+    const resp = await fetch(`${API_URL}/corte`);
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) throw new Error(mensajeError(data, "No se pudo consultar el corte de caja.", resp.status));
+    corteCaja = data;
+  } catch (e) {
+    avisar(mensajeExcepcion(e, "No se pudo consultar el corte de caja."), "error");
+    return;
+  }
+  const c = corteCaja;
+  document.getElementById("corte-esperado-texto").textContent = `Efectivo esperado: ${pesos(c.efectivo_esperado)}`;
+  document.getElementById("corte-desglose").textContent =
+    `Ventas en efectivo ${pesos(c.ventas_efectivo)} − cancelaciones ${pesos(c.cancelaciones_efectivo)} − ` +
+    `devoluciones ${pesos(c.devoluciones_efectivo)}. Con tarjeta: ${pesos(c.ventas_tarjeta_netas)}.`;
+  const cerrado = document.getElementById("corte-estado-cerrado");
+  const captura = document.getElementById("corte-captura");
+  const btn = document.getElementById("btn-confirmar-corte");
+  if (c.cerrado) {
+    cerrado.textContent = `El corte de hoy ya lo cerró ${c.cerrado.responsable}: contado ${pesos(c.cerrado.efectivo_fisico)}, ` +
+      `diferencia ${c.cerrado.diferencia < 0 ? "-" : ""}${pesos(Math.abs(c.cerrado.diferencia))}.`;
+    cerrado.style.display = "block";
+    captura.style.display = "none";
+    btn.style.display = "none";
+  } else {
+    cerrado.style.display = "none";
+    captura.style.display = "block";
+    btn.style.display = "";
+    document.getElementById("corte-fisico-caja").value = "";
+    document.getElementById("corte-diferencia-texto").textContent = "";
+  }
+  abrirModal("modal-corte");
+}
+
+function mostrarDiferenciaCorte() {
+  if (!corteCaja) return;
+  const valor = parseFloat(document.getElementById("corte-fisico-caja").value);
+  const el = document.getElementById("corte-diferencia-texto");
+  if (isNaN(valor)) { el.textContent = ""; return; }
+  const dif = valor - corteCaja.efectivo_esperado;
+  el.textContent = `Diferencia: ${dif < 0 ? "-" : ""}${pesos(Math.abs(dif))}`;
+}
+
+function pedirConfirmacionCorteCaja() {
+  if (!corteCaja || corteCaja.cerrado) return;
+  const valor = document.getElementById("corte-fisico-caja").value;
+  const fisico = parseFloat(valor);
+  const errorEl = document.getElementById("error-corte-caja");
+  if (valor === "" || isNaN(fisico) || fisico < 0) {
+    errorEl.textContent = "Escribe el efectivo contado en la caja (0 o más).";
+    errorEl.style.display = "block";
+    return;
+  }
+  const dif = fisico - corteCaja.efectivo_esperado;
+  cerrarModal("modal-corte");
+  mostrarConfirmacion({
+    titulo: "Cerrar corte de caja",
+    mensaje: `¿Cerrar el corte de hoy? Esperado ${pesos(corteCaja.efectivo_esperado)}, contado ${pesos(fisico)}, ` +
+             `diferencia ${dif < 0 ? "-" : ""}${pesos(Math.abs(dif))}.`,
+    textoConfirmar: "Sí, cerrar corte",
+    onConfirmar: () => enviarCorteCaja(fisico),
+  });
+}
+
+async function enviarCorteCaja(fisico) {
+  if (corteCajaEnCurso || !corteCaja) return;
+  corteCajaEnCurso = true;
+  let resp, data;
+  try {
+    resp = await fetch(`${API_URL}/corte/cerrar`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ fecha: corteCaja.fecha, efectivo_fisico: fisico }),
+    });
+    data = await resp.json().catch(() => ({}));
+  } catch (e) {
+    corteCajaEnCurso = false;
+    avisar("No se pudo conectar con el sistema; el corte no se cerró.", "error");
+    return;
+  }
+  corteCajaEnCurso = false;
+  if (!resp.ok) {
+    avisar(mensajeError(data, "No se pudo cerrar el corte.", resp.status), "error");
+    return;
+  }
+  const d = data.cerrado;
+  avisar(`Corte cerrado · Esperado ${pesos(d.efectivo_esperado)} · Contado ${pesos(d.efectivo_fisico)} · ` +
+         `Diferencia ${d.diferencia < 0 ? "-" : ""}${pesos(Math.abs(d.diferencia))}`, "ok");
 }

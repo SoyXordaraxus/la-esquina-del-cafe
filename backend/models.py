@@ -1,13 +1,14 @@
-from sqlalchemy import Column, Integer, String, Boolean, DECIMAL, TIMESTAMP, Date, ForeignKey
+from sqlalchemy import Column, Integer, String, Boolean, DECIMAL, TIMESTAMP, Date, ForeignKey, UniqueConstraint
 from sqlalchemy.sql import func
 from database import Base
+from services.estados import LOTE_VIGENTE
 from services.tiempo import ahora_utc
 
 class Usuario(Base):
     __tablename__ = "usuario"
     id_usuario = Column(Integer, primary_key=True, autoincrement=True)
     nombre_usuario = Column(String(50), nullable=False, unique=True)
-    correo = Column(String(50), nullable=False, unique=True)
+    correo = Column(String(50), nullable=True, unique=True)   # opcional (RF 1 no lo pide); si se captura, único
     contrasena = Column(String(100), nullable=False)
     rol = Column(String(30), nullable=False)
     estado = Column(String(20), default="Activo")
@@ -36,16 +37,19 @@ class Insumo(Base):
 
 class LoteInsumo(Base):
     __tablename__ = "lote_insumo"
+    # RF 4: el código de lote no se repite para el mismo insumo
+    __table_args__ = (UniqueConstraint("id_insumo", "codigo_lote", name="uq_lote_insumo_codigo"),)
     id_lote = Column(Integer, primary_key=True, autoincrement=True)
     id_insumo = Column(Integer, ForeignKey("insumo.id_insumo"), nullable=False)
+    codigo_lote = Column(String(30), nullable=False)   # RF 4: lote del proveedor (p. ej. LA-011126)
     id_proveedor = Column(Integer, ForeignKey("proveedor.id_proveedor"), nullable=True)
     cantidad_recibida = Column(DECIMAL(10, 2), nullable=False)
     cantidad_disponible = Column(DECIMAL(10, 2), nullable=False)
     costo_unitario = Column(DECIMAL(10, 2), nullable=False)
     fecha_entrada = Column(TIMESTAMP, server_default=func.now(), default=ahora_utc)
     caducidad = Column(Date, nullable=True)
-    numero_factura = Column(String(50), nullable=True)
-    estado = Column(String(20), nullable=False, default="Disponible")
+    numero_factura = Column(String(50), nullable=True)   # No. de factura o nota (Diseño v2.1), distinto del lote
+    estado = Column(String(20), nullable=False, default=LOTE_VIGENTE)
 
 class Producto(Base):
     __tablename__ = "producto"
@@ -70,7 +74,9 @@ class Venta(Base):
     forma_pago = Column(String(30), nullable=False)
     monto_recibido = Column(DECIMAL(10, 2), nullable=False)
     cambio = Column(DECIMAL(10, 2), nullable=False)
+    # completada | devolucion_parcial | devuelta (todos los renglones devueltos) | cancelada (RF 9)
     estado = Column(String(20), default="completada")
+    total_devuelto = Column(DECIMAL(10, 2), nullable=False, default=0, server_default="0")   # RF 9: devoluciones
     fecha_emision_ticket = Column(TIMESTAMP, server_default=func.now(), default=ahora_utc)
 
 class DetalleVenta(Base):
@@ -81,6 +87,7 @@ class DetalleVenta(Base):
     cantidad = Column(Integer, nullable=False)
     precio_unitario = Column(DECIMAL(10, 2), nullable=False)
     subtotal = Column(DECIMAL(10, 2), nullable=False)
+    cantidad_devuelta = Column(Integer, nullable=False, default=0, server_default="0")   # RF 9: devolución parcial
 
 class DetalleConsumoPeps(Base):
     __tablename__ = "detalle_consumo_peps"
@@ -118,7 +125,11 @@ class Merma(Base):
 class CorteCaja(Base):
     __tablename__ = "corte_caja"
     id_corte = Column(Integer, primary_key=True, autoincrement=True)
-    id_usuario = Column(Integer, ForeignKey("usuario.id_usuario"), nullable=False)
+    id_usuario = Column(Integer, ForeignKey("usuario.id_usuario"), nullable=False)   # responsable del corte
+    fecha_corte = Column(Date, nullable=True)                 # día del negocio que se cierra (uno por día)
+    ventas_efectivo = Column(DECIMAL(10, 2), nullable=True)   # total de las ventas en efectivo del día
+    cancelaciones_efectivo = Column(DECIMAL(10, 2), nullable=True)
+    devoluciones_efectivo = Column(DECIMAL(10, 2), nullable=True)
     efectivo_esperado = Column(DECIMAL(10, 2), nullable=False)
     efectivo_fisico = Column(DECIMAL(10, 2), nullable=False)
     diferencia = Column(DECIMAL(10, 2), nullable=False)

@@ -82,6 +82,25 @@ function actualizarReloj() {
   el.innerHTML = `${dia.charAt(0).toUpperCase() + dia.slice(1)}<br><strong>${hora} h · ${escaparHtml(lugar)}</strong>`;
 }
 
+/* ---------- Avisos no bloqueantes (toast): desaparecen solos, sin clic ---------- */
+function mostrarToast(texto, tipo = "ok", duracionMs = 4000) {
+  let cont = document.getElementById("contenedor-toast");
+  if (!cont) {
+    cont = document.createElement("div");
+    cont.id = "contenedor-toast";
+    cont.className = "contenedor-toast";
+    cont.setAttribute("role", "status");
+    cont.setAttribute("aria-live", "polite");
+    document.body.appendChild(cont);
+  }
+  const t = document.createElement("div");
+  t.className = `toast toast-${tipo}`;
+  t.textContent = texto;
+  cont.appendChild(t);
+  setTimeout(() => t.remove(), duracionMs);
+  return t;
+}
+
 /* ---------- Modales: funciones globales ---------- */
 function abrirModal(id) {
   const m = document.getElementById(id);
@@ -124,7 +143,7 @@ function insertarModalConfirmacion() {
     <div class="modal">
       <h2 id="m1-titulo">Confirmar acción</h2>
       <p id="m1-mensaje"></p>
-      <p class="modal-nota">Esta acción no se puede deshacer</p>
+      <p class="modal-nota" id="m1-nota">Esta acción no se puede deshacer</p>
       <div class="modal-acciones">
         <button type="button" class="btn btn-secundario" id="m1-no">No</button>
         <button type="button" class="btn btn-primario" id="m1-si">Sí, confirmar</button>
@@ -141,12 +160,21 @@ function insertarModalConfirmacion() {
   });
 }
 
-function mostrarConfirmacion({ titulo = "Confirmar acción", mensaje = "¿Está seguro?", textoConfirmar = "Sí, confirmar", onConfirmar = null } = {}) {
+// Diálogo único de confirmación Sí/No (RF 14) para eliminar, cancelar, devolver y desactivar.
+// soloInformar: muestra solo el botón de cerrar (p. ej. "no se puede eliminar y ya está inactivo").
+function mostrarConfirmacion({ titulo = "Confirmar acción", mensaje = "¿Está seguro?", textoConfirmar = "Sí, confirmar",
+                               textoCancelar = "No", nota = "Esta acción no se puede deshacer", soloInformar = false,
+                               onConfirmar = null } = {}) {
   insertarModalConfirmacion();
   document.getElementById("m1-titulo").textContent = titulo;
   document.getElementById("m1-mensaje").textContent = mensaje;
   document.getElementById("m1-si").textContent = textoConfirmar;
-  _accionConfirmada = onConfirmar;
+  document.getElementById("m1-si").style.display = soloInformar ? "none" : "";
+  document.getElementById("m1-no").textContent = textoCancelar;
+  const elNota = document.getElementById("m1-nota");
+  elNota.textContent = nota || "";
+  elNota.style.display = nota ? "" : "none";
+  _accionConfirmada = soloInformar ? null : onConfirmar;
   abrirModal("modal-confirmacion");
 }
 

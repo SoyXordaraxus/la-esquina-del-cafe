@@ -102,9 +102,27 @@ function confirmarDesactivarInsumo(id) {
   });
 }
 
+// No se puede eliminar (tiene historial): el mismo diálogo explica por qué y ofrece Desactivar
+function explicarNoEliminarInsumo(ins) {
+  const activo = ins.estado === "Activo";
+  mostrarConfirmacion({
+    titulo: `No se puede eliminar «${ins.nombre}»`,
+    mensaje: ins.mensaje_no_eliminar || ins.motivo_no_eliminar,
+    textoConfirmar: "Desactivar",
+    textoCancelar: activo ? "No" : "Entendido",
+    nota: activo ? "Desactivarlo lo oculta de Recepción y recetas; se puede volver a activar." : "",
+    soloInformar: !activo,
+    onConfirmar: () => cambiarEstadoInsumo(ins.id_insumo, "Inactivo"),
+  });
+}
+
 function confirmarEliminarInsumo(id) {
   const ins = listaInsumos.find(i => i.id_insumo === id);
-  if (!ins || !ins.puede_eliminar) return;
+  if (!ins) return;
+  if (!ins.puede_eliminar) {
+    explicarNoEliminarInsumo(ins);
+    return;
+  }
   mostrarConfirmacion({
     titulo: `¿Eliminar «${ins.nombre}»?`,
     mensaje: "No tiene recetas, lotes ni movimientos, así que se borrará del catálogo de forma permanente. ¿Deseas continuar?",
@@ -119,9 +137,10 @@ function botonesInsumo(i) {
     ? `<button type="button" class="btn btn-secundario" onclick="confirmarDesactivarInsumo(${i.id_insumo})">Desactivar</button>`
     : `<button type="button" class="btn btn-secundario" onclick="cambiarEstadoInsumo(${i.id_insumo}, 'Activo')">Activar</button>`;
   const motivo = escaparHtml(i.motivo_no_eliminar || "Tiene historial: usa Desactivar");
+  // Con historial, Eliminar abre el diálogo que explica por qué y ofrece Desactivar
   const eliminar = i.puede_eliminar
     ? `<button type="button" class="btn btn-peligro" onclick="confirmarEliminarInsumo(${i.id_insumo})">Eliminar</button>`
-    : `<span class="btn-con-motivo" title="${motivo}"><button type="button" class="btn btn-peligro" disabled aria-disabled="true" title="${motivo}">Eliminar</button></span>`;
+    : `<button type="button" class="btn btn-peligro btn-eliminar-con-historial" onclick="confirmarEliminarInsumo(${i.id_insumo})" title="${motivo}">Eliminar</button>`;
   return `
         <button type="button" class="btn btn-secundario" onclick="abrirModalEditar(${i.id_insumo})">Editar</button>
         ${estado}
@@ -155,8 +174,7 @@ function renderizarInsumos() {
       <td>1 ${escaparHtml(i.unidad_compra)} = ${i.factor_conversion} ${escaparHtml(i.unidad_medida)}</td>
       <td>${i.minimo_reposicion} ${escaparHtml(i.unidad_medida)}</td>
       <td>${i.estado === "Activo" ? '<span class="badge badge-verde">Activo</span>' : '<span class="badge badge-rojo">Inactivo</span>'}</td>
-      <td class="acciones-fila">${botonesInsumo(i)}
-      </td>
+      <td class="acciones-fila"><div class="acciones-botones">${botonesInsumo(i)}</div></td>
     </tr>
   `).join("");
 }

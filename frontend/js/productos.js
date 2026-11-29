@@ -2,6 +2,14 @@ const API_CATALOGOS = `${API_BASE}/api/catalogos`;
 let listaProductos = [];
 let insumosActivos = [];
 
+function textoInsumoConUnidad(i) {
+  return i.unidad_medida ? `${i.nombre} · ${i.unidad_medida}` : i.nombre;
+}
+
+function ayudaCantidad(unidad) {
+  return `Cantidad en ${unidad || "unidad base"} por porción`;
+}
+
 // Las recetas nuevas solo ofrecen insumos activos. Al editar, un insumo que ya estaba en
 // la receta y ahora está inactivo (renglonActual) se muestra marcado para no cambiarlo
 // en silencio por otro; el backend solo lo acepta si el producto está inactivo.
@@ -15,9 +23,10 @@ function crearFilaReceta(idInsumo = "", cantidad = "", renglonActual = null) {
     opcionesInsumo.unshift({ id_insumo: renglonActual.id_insumo, nombre: `${renglonActual.insumo} (inactivo)`, unidad_medida: renglonActual.unidad_medida });
   }
 
+  // CP-FUN-03: cada insumo muestra su unidad base: "Yogur natural (envase de 150 g) · pza"
   const opciones = opcionesInsumo.map(i =>
     `<option value="${i.id_insumo}" data-unidad="${escaparHtml(i.unidad_medida)}" ${String(i.id_insumo) === String(idInsumo) ? "selected" : ""}>
-      ${escaparHtml(i.nombre)}
+      ${escaparHtml(textoInsumoConUnidad(i))}
     </option>`
   ).join("");
 
@@ -26,16 +35,22 @@ function crearFilaReceta(idInsumo = "", cantidad = "", renglonActual = null) {
 
   fila.innerHTML = `
     <select class="sel-insumo-receta" required>${opciones}</select>
-    <input type="number" class="inp-cant-receta" step="0.01" min="0.01" placeholder="Cantidad" value="${cantidad}" required>
+    <input type="number" class="inp-cant-receta" step="0.01" min="0.01" value="${cantidad}" required
+           placeholder="${escaparHtml(ayudaCantidad(unidadInicial))}" title="${escaparHtml(ayudaCantidad(unidadInicial))}">
     <span class="unidad-tag">${escaparHtml(unidadInicial)}</span>
     <button type="button" class="btn btn-peligro btn-quitar-renglon" title="Quitar insumo">Quitar</button>
+    <small class="ayuda-cantidad">${escaparHtml(ayudaCantidad(unidadInicial))}</small>
   `;
 
   const sel = fila.querySelector(".sel-insumo-receta");
   const tag = fila.querySelector(".unidad-tag");
+  const inp = fila.querySelector(".inp-cant-receta");
+  const ayuda = fila.querySelector(".ayuda-cantidad");
   sel.addEventListener("change", () => {
     const opt = sel.options[sel.selectedIndex];
-    tag.textContent = opt ? opt.dataset.unidad : "";
+    const unidad = opt ? opt.dataset.unidad : "";
+    tag.textContent = unidad;
+    inp.placeholder = inp.title = ayuda.textContent = ayudaCantidad(unidad);
   });
 
   fila.querySelector(".btn-quitar-renglon").addEventListener("click", () => {
@@ -120,9 +135,27 @@ function confirmarDesactivarProducto(id) {
   });
 }
 
+// No se puede eliminar (tiene ventas): el mismo diálogo explica por qué y ofrece Desactivar
+function explicarNoEliminarProducto(prod) {
+  const activo = prod.estado === "activo";
+  mostrarConfirmacion({
+    titulo: `No se puede eliminar «${prod.nombre}»`,
+    mensaje: prod.mensaje_no_eliminar || prod.motivo_no_eliminar,
+    textoConfirmar: "Desactivar",
+    textoCancelar: activo ? "No" : "Entendido",
+    nota: activo ? "Desactivarlo lo quita de Caja; sus ventas se conservan y se puede volver a activar." : "",
+    soloInformar: !activo,
+    onConfirmar: () => cambiarEstadoProducto(prod.id_producto, "inactivo"),
+  });
+}
+
 function confirmarEliminarProducto(id) {
   const prod = listaProductos.find(p => p.id_producto === id);
-  if (!prod || !prod.puede_eliminar) return;
+  if (!prod) return;
+  if (!prod.puede_eliminar) {
+    explicarNoEliminarProducto(prod);
+    return;
+  }
   mostrarConfirmacion({
     titulo: `¿Eliminar «${prod.nombre}»?`,
     mensaje: "Nunca se ha vendido, así que se borrará del catálogo junto con su receta de forma permanente. ¿Deseas continuar?",
@@ -138,7 +171,7 @@ function botonesProducto(p) {
   const motivo = escaparHtml(p.motivo_no_eliminar || "Tiene historial: usa Desactivar");
   const eliminar = p.puede_eliminar
     ? `<button type="button" class="btn btn-peligro" onclick="confirmarEliminarProducto(${p.id_producto})">Eliminar</button>`
-    : `<span class="btn-con-motivo" title="${motivo}"><button type="button" class="btn btn-peligro" disabled aria-disabled="true" title="${motivo}">Eliminar</button></span>`;
+    : `<button type="button" class="btn btn-peligro btn-eliminar-con-historial" onclick="confirmarEliminarProducto(${p.id_producto})" title="${motivo}">Eliminar</button>`;
   return `
         <button type="button" class="btn btn-secundario" onclick="abrirModalEditarProducto(${p.id_producto})">Editar</button>
         ${estado}
@@ -170,8 +203,7 @@ function renderizarProductos() {
       <td>$${Number(p.precio_venta).toFixed(2)}</td>
       <td>${p.estado === "activo" ? '<span class="badge badge-verde">Activo</span>' : '<span class="badge badge-gris">Inactivo</span>'}</td>
       <td>${p.total_insumos} ${p.total_insumos === 1 ? "insumo" : "insumos"}</td>
-      <td class="acciones-fila">${botonesProducto(p)}
-      </td>
+      <td class="acciones-fila"><div class="acciones-botones">${botonesProducto(p)}</div></td>
     </tr>
   `).join("");
 }

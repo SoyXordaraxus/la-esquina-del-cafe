@@ -60,7 +60,7 @@ ok(r.status_code == 409 and "ya está registrado" in r.json()["detail"], f"corre
 r = c.post("/api/admin/usuarios", headers=A, json={"nombre_usuario": "Otro", "correo": "sin-arroba", "contrasena": "clave1234", "rol": "Cajero"})
 ok(r.status_code == 400 and "correo" in r.json()["detail"].lower(), f"correo inválido -> {r.status_code}: {r.json()['detail']}")
 r = c.post("/api/admin/usuarios", headers=A, json={"nombre_usuario": "Otro", "correo": "otro@x.mx", "contrasena": "solotexto", "rol": "Cajero"})
-ok(r.status_code == 400 and "alfanumérica" in r.json()["detail"], f"contraseña sin números -> {r.status_code}")
+ok(r.status_code == 400 and "solo letras y números" in r.json()["detail"], f"contraseña sin números -> {r.status_code}")
 r = c.post("/api/admin/usuarios", headers=A, json={"nombre_usuario": "Otro", "correo": "otro@x.mx", "contrasena": "clave1234", "rol": "Cajero"})
 ok(r.status_code == 201, f"alta válida -> {r.status_code}")
 nuevo = r.json()["id_usuario"]
@@ -71,7 +71,7 @@ ok(r.status_code == 400, f"editar con correo inválido -> {r.status_code}")
 
 print("== Merma: contraseña de Administrador incorrecta no cierra la sesión")
 lotes = c.get("/api/almacen/lotes", headers=K).json()["lotes"]
-cafe = next(l for l in lotes if l["insumo"] == "Café en grano 1 kg")
+cafe = next(l for l in lotes if l["insumo"] == "Café molido")
 r = c.post("/api/almacen/mermas", headers=K, json={"id_lote": cafe["id_lote"], "cantidad": 600, "motivo": "Derrame", "password_admin": "mala1234"})
 ok(r.status_code == 403, f"contraseña de admin incorrecta -> {r.status_code} (antes 401 = sesión vencida)")
 
@@ -106,7 +106,7 @@ ok(otro_token.status_code == 403, "cuenta desactivada no inicia sesión")
 print("== Recuperar contraseña con Código Maestro (público, sin token)")
 from database import SessionLocal  # noqa: E402
 from models import Usuario  # noqa: E402
-from routes.auth_tableros import CODIGO_MAESTRO_RECUPERACION  # noqa: E402
+from services.usuario_service import CODIGO_MAESTRO_RECUPERACION  # noqa: E402
 from services.contrasenas import es_hash, verificar  # noqa: E402
 
 ok(CODIGO_MAESTRO_RECUPERACION == os.getenv("CODIGO_MAESTRO", "CAFE-MAESTRO-2026"), "código maestro sale de CODIGO_MAESTRO (por defecto CAFE-MAESTRO-2026)")
@@ -115,9 +115,9 @@ r = c.post("/api/auth/recuperar", json={**REC, "codigo_maestro": "CODIGO-MALO", 
 ok(r.status_code == 403 and "Código Maestro" in r.json()["detail"], f"código maestro incorrecto -> {r.status_code}: {r.json().get('detail')}")
 muestras["rec_codigo_malo"] = r.json()
 r = c.post("/api/auth/recuperar", json={**REC, "nueva_contrasena": "solotexto"})
-ok(r.status_code == 400 and "alfanumérica" in r.json()["detail"], f"nueva contraseña sin números -> {r.status_code}")
+ok(r.status_code == 400 and "solo letras y números" in r.json()["detail"], f"nueva contraseña sin números -> {r.status_code}")
 r = c.post("/api/auth/recuperar", json={**REC, "nueva_contrasena": "abc1"})
-ok(r.status_code == 400 and "alfanumérica" in r.json()["detail"], f"nueva contraseña de 4 caracteres -> {r.status_code}")
+ok(r.status_code == 400 and "solo letras y números" in r.json()["detail"], f"nueva contraseña de 4 caracteres -> {r.status_code}")
 r = c.post("/api/auth/recuperar", json={**REC, "usuario": "nadie@x.mx", "nueva_contrasena": "nueva2026"})
 ok(r.status_code == 404, f"usuario inexistente -> {r.status_code}")
 r = c.post("/api/auth/recuperar", json={**REC, "usuario": "otro@x.mx", "nueva_contrasena": "nueva2026"})

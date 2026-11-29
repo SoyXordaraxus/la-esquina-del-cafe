@@ -2,11 +2,16 @@ import logging
 from pathlib import Path
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
-from database import SessionLocal
-from routes import auth_tableros, ventas, almacen, catalogos, reportes_admin
+from database import SessionLocal, engine
+from migraciones import aplicar_migraciones
+from services.errores import ErrorNegocio
+from routes import (
+    auth, bitacora, caducidades, catalogos, inventario, mermas, panel, recepcion, reportes, respaldos as rutas_respaldos,
+    usuarios, ventas,
+)
 from services import respaldos
 
 logging.basicConfig(level=logging.WARNING, format="%(levelname)s:     %(name)s - %(message)s")
@@ -23,6 +28,12 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# Capa de Servicios -> HTTP: los errores de negocio llegan con su mensaje y su código
+@app.exception_handler(ErrorNegocio)
+async def error_de_negocio(_request: Request, error: ErrorNegocio):
+    return JSONResponse(status_code=error.codigo, content={"detail": error.mensaje})
+
+
 # Las páginas .html no se guardan en caché (ni en el bfcache del navegador): tras cerrar
 # sesión, "Atrás" debe pedirlas de nuevo y menu.js redirige a login.html.
 # css/js/imágenes sí se pueden cachear.
@@ -35,11 +46,28 @@ async def no_cachear_html(request: Request, call_next):
     return respuesta
 
 
-app.include_router(auth_tableros.router)
+app.include_router(auth.router)
+app.include_router(panel.router)
+app.include_router(inventario.router)
 app.include_router(ventas.router)
-app.include_router(almacen.router)
+app.include_router(recepcion.router)
+app.include_router(caducidades.router)
+app.include_router(mermas.router)
 app.include_router(catalogos.router)
-app.include_router(reportes_admin.router)
+app.include_router(usuarios.router)
+app.include_router(reportes.router)
+app.include_router(bitacora.router)
+app.include_router(rutas_respaldos.router)
+
+
+# Migraciones ligeras (migraciones.py): agrega a una base ya existente las columnas,
+# índices y triggers que create_all no agrega. Va antes del respaldo diario.
+@app.on_event("startup")
+def migrar_base():
+    try:
+        aplicar_migraciones(engine)
+    except Exception:
+        logger.exception("No se pudieron aplicar las migraciones de la base de datos")
 
 
 # RF 21: respaldo diario programado (hilo daemon). La primera revisión es inmediata:

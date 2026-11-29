@@ -70,11 +70,13 @@
 
     .kpi-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
       gap: 1rem;
       margin-bottom: 1.5rem;
     }
     .kpi-card {
+      min-width: 0;
+      overflow-wrap: anywhere;
       display: flex;
       flex-direction: column;
       justify-content: space-between;
@@ -215,19 +217,21 @@
             <p>Seguimiento de insumos y lotes del turno</p>
           </div>
 
-          <table class="tabla-alertas">
-            <thead>
-              <tr>
-                <th>Insumo</th>
-                <th>Lote</th>
-                <th>Vencimiento</th>
-                <th>Cantidad restante</th>
-                <th>Estado</th>
-                <th>Acciones</th>
-              </tr>
-            </thead>
-            <tbody id="tabla-alertas-body"></tbody>
-          </table>
+          <div class="tabla-contenedor">
+            <table class="tabla-alertas">
+              <thead>
+                <tr>
+                  <th>Insumo</th>
+                  <th>Lote</th>
+                  <th>Vencimiento</th>
+                  <th>Cantidad restante</th>
+                  <th>Estado</th>
+                  <th>Acciones</th>
+                </tr>
+              </thead>
+              <tbody id="tabla-alertas-body"></tbody>
+            </table>
+          </div>
 
           <p class="tabla-footer" id="contador-alertas">0 alertas mostradas</p>
         </div>
