@@ -2,12 +2,13 @@ import logging
 from pathlib import Path
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from database import SessionLocal, engine
 from migraciones import aplicar_migraciones
-from routes import auth_tableros, ventas, almacen, catalogos, reportes_admin
+from services.errores import ErrorNegocio
+from routes import auth_tableros, ventas, recepcion, caducidades, mermas, catalogos, reportes_admin
 from services import respaldos
 
 logging.basicConfig(level=logging.WARNING, format="%(levelname)s:     %(name)s - %(message)s")
@@ -24,6 +25,12 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# Capa de Servicios -> HTTP: los errores de negocio llegan con su mensaje y su código
+@app.exception_handler(ErrorNegocio)
+async def error_de_negocio(_request: Request, error: ErrorNegocio):
+    return JSONResponse(status_code=error.codigo, content={"detail": error.mensaje})
+
+
 # Las páginas .html no se guardan en caché (ni en el bfcache del navegador): tras cerrar
 # sesión, "Atrás" debe pedirlas de nuevo y menu.js redirige a login.html.
 # css/js/imágenes sí se pueden cachear.
@@ -38,7 +45,9 @@ async def no_cachear_html(request: Request, call_next):
 
 app.include_router(auth_tableros.router)
 app.include_router(ventas.router)
-app.include_router(almacen.router)
+app.include_router(recepcion.router)
+app.include_router(caducidades.router)
+app.include_router(mermas.router)
 app.include_router(catalogos.router)
 app.include_router(reportes_admin.router)
 

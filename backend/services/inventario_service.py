@@ -1,5 +1,11 @@
 """
-Inventario: existencia vigente unificada (RF 10) y estado de cada lote (RF 5, RF 6).
+Servicio de inventario (capa de Servicios, Diseño v2.1 Fig. 1).
+
+  - Existencia vigente unificada (RF 10) y estado de cada lote (RF 5, RF 6).
+  - Recepción de lotes con conversión a unidad base (RF 2, RF 4, RF 18).
+  - Lista de lotes y alertas de caducidad con nivel_alerta (RF 6, RF 6.1).
+  - Mermas: previsualización, autorización > $100 y registro (RF 11, RF 11.1, RF 11.2).
+Cada operación que escribe va en una transacción con su bitácora.
 
 Una sola definición de "lote vigente", que usan Semáforo, Caja, Panel y
 Caducidades, para que todas las pantallas muestren la misma existencia:
@@ -8,6 +14,7 @@ Caducidades, para que todas las pantallas muestren la misma existencia:
     y estado distinto de Caducado y Agotado
     y (sin caducidad o caducidad >= hoy, fecha del negocio)
 """
+import re
 from datetime import date
 from decimal import Decimal
 from typing import Dict, Iterable, List, Optional
@@ -15,9 +22,12 @@ from typing import Dict, Iterable, List, Optional
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from models import LoteInsumo
+from models import Insumo, LoteInsumo, Merma, MovimientoInventario, Proveedor, Usuario
+from services.bitacora import registrar_bitacora
+from services.contrasenas import verificar
+from services.errores import Conflicto, DatosInvalidos, NoAutorizado, NoEncontrado
 from services.estados import LOTE_AGOTADO, LOTE_CADUCADO, LOTE_VIGENTE
-from services.tiempo import hoy_local
+from services.tiempo import formato_local, hoy_local
 
 
 def _dec(valor) -> Decimal:
@@ -95,3 +105,363 @@ def sincronizar_caducidades(db: Session, hoy: Optional[date] = None) -> int:
     if vencidos:
         db.commit()
     return len(vencidos)
+
+
+# =====================================================================
+# Recepción de mercancía (RF 2, RF 4, RF 4.1, RF 18)
+# =====================================================================
+# RF 18: número de factura con formato fijo "FAC-" + 3 a 8 dígitos (FAC-1045, FAC-45425).
+# Solo se valida en lotes nuevos; los lotes ya guardados con otro formato se conservan.
+PATRON_FACTURA = re.compile(r"^FAC-\d{3,8}$")
+# RF 4: código de lote del proveedor: letras, números y guiones, de 3 a 30 caracteres.
+PATRON_LOTE = re.compile(r"^[A-Z0-9-]{3,30}$")
+
+# RF 6.1: alertas de caducidad
+DIAS_ALERTA_URGENTE = 3       # urgente: vence en 3 días o menos
+DIAS_ALERTA_PREVENTIVA = 5    # preventivo: vence en 4 o 5 días
+NIVEL_CADUCADO, NIVEL_URGENTE, NIVEL_PREVENTIVO, NIVEL_NINGUNO = "caducado", "urgente", "preventivo", "ninguno"
+
+# RF 11, RF 11.1: motivos de merma y límite que exige contraseña de Administrador al Cajero
+MOTIVOS_MERMA = ("Caducidad", "Derrame", "Error de preparación", "Daño en empaque")
+LIMITE_MERMA_SIN_AUTORIZACION = 100.00   # MXN
+
+
+def normalizar_factura(texto: Optional[str]) -> str:
+    valor = (texto or "").strip().upper()
+    if not valor:
+        raise DatosInvalidos("El número de factura es obligatorio (formato FAC-1045).")
+    if not PATRON_FACTURA.fullmatch(valor):
+        raise DatosInvalidos("El número de factura debe tener el formato FAC- seguido de 3 a 8 dígitos (ej. FAC-1045).")
+    return valor
+
+
+def normalizar_lote(texto: Optional[str]) -> str:
+    valor = (texto or "").strip().upper()
+    if not valor:
+        raise DatosInvalidos("El lote es obligatorio (ej. LA-011126).")
+    if not PATRON_LOTE.fullmatch(valor):
+        raise DatosInvalidos("El lote debe tener de 3 a 30 caracteres y usar solo letras, números y guiones (ej. LA-011126).")
+    return valor
+
+
+def convertir_a_unidad_base(cantidad: float, unidad_compra: str, insumo: Insumo) -> float:
+    """RF 2 / RF 4: cantidad en unidad de compra -> unidad base (1 kg = 1000 g, 1 L = 1000 ml, paq/cja con su factor)."""
+    u_comp = (unidad_compra or "").strip().lower()
+    u_base = (insumo.unidad_medida or "").strip().lower()
+
+    if u_comp == u_base:
+        return cantidad
+    if u_comp == "kg" and u_base in ("g", "gr", "gramos"):
+        return cantidad * 1000.0
+    if u_comp in ("g", "gr", "gramos") and u_base == "kg":
+        return cantidad / 1000.0
+    if u_comp in ("l", "lt", "litros") and u_base in ("ml", "mililitros"):
+        return cantidad * 1000.0
+    if u_comp in ("ml", "mililitros") and u_base in ("l", "lt", "litros"):
+        return cantidad / 1000.0
+    # Unidad de compra configurada en el catálogo (cja, paq, etc.)
+    if u_comp == (insumo.unidad_compra or "").strip().lower() and float(insumo.factor_conversion or 0) > 0:
+        return cantidad * float(insumo.factor_conversion)
+    return cantidad
+
+
+def costo_por_unidad_base(lote: LoteInsumo, insumo: Optional[Insumo]) -> float:
+    """costo_unitario del lote es por unidad de compra; se divide entre factor_conversion."""
+    factor = float(insumo.factor_conversion or 1) if insumo is not None else 1.0
+    return float(lote.costo_unitario) / factor if factor > 0 else float(lote.costo_unitario)
+
+
+def catalogos_recepcion(db: Session) -> dict:
+    insumos = db.query(Insumo).filter(Insumo.estado == "Activo").all()
+    proveedores = db.query(Proveedor).all()
+    return {
+        "insumos": [
+            {
+                "id_insumo": i.id_insumo,
+                "nombre": i.nombre,
+                "categoria": i.categoria,
+                "unidad_medida": i.unidad_medida,
+                "unidad_compra": i.unidad_compra,
+                "factor_conversion": float(i.factor_conversion or 1),
+                "es_perecedero": i.es_perecedero,
+            }
+            for i in insumos
+        ],
+        "proveedores": [{"id_proveedor": p.id_proveedor, "nombre": p.nombre} for p in proveedores],
+    }
+
+
+def registrar_entrada_lote(db: Session, id_usuario: int, id_insumo: int, codigo_lote: Optional[str], id_proveedor: Optional[int],
+                           cantidad_ingresada: float, unidad_compra: str, costo_unitario: float,
+                           caducidad: Optional[date], numero_factura: Optional[str]) -> dict:
+    """RF 4: alta de un lote, conversión a unidad base, movimiento y bitácora en una transacción."""
+    try:
+        insumo = db.query(Insumo).filter(Insumo.id_insumo == id_insumo).first()
+        if not insumo:
+            raise NoEncontrado("El insumo seleccionado no existe.")
+        if (insumo.estado or "Activo").strip().lower() != "activo":
+            raise Conflicto(f"El insumo «{insumo.nombre}» está inactivo. Actívalo en Insumos para poder recibir lotes.")
+        if cantidad_ingresada <= 0:
+            raise DatosInvalidos("La cantidad recibida debe ser mayor a 0.")
+        if insumo.es_perecedero and not caducidad:
+            raise DatosInvalidos("Este insumo es perecedero y requiere fecha de caducidad.")
+        # RF 4.1: la fecha de caducidad debe ser >= fecha actual
+        if caducidad and caducidad < hoy_local():
+            raise DatosInvalidos("La fecha de caducidad no puede ser anterior a hoy.")
+
+        factura = normalizar_factura(numero_factura)
+        repetida = db.query(LoteInsumo.id_lote).filter(
+            LoteInsumo.id_insumo == insumo.id_insumo,
+            func.upper(func.trim(LoteInsumo.numero_factura)) == factura,
+        ).first()
+        if repetida:
+            raise Conflicto("Esa factura ya fue registrada para este insumo.")
+
+        codigo = normalizar_lote(codigo_lote)
+        lote_repetido = db.query(LoteInsumo.id_lote).filter(
+            LoteInsumo.id_insumo == insumo.id_insumo,
+            func.upper(func.trim(LoteInsumo.codigo_lote)) == codigo,
+        ).first()
+        if lote_repetido:
+            raise Conflicto(f"El lote {codigo} ya está registrado para «{insumo.nombre}». Revisa el código del lote.")
+
+        cantidad_convertida = convertir_a_unidad_base(cantidad_ingresada, unidad_compra, insumo)
+        nuevo_lote = LoteInsumo(
+            id_insumo=insumo.id_insumo,
+            codigo_lote=codigo,
+            id_proveedor=id_proveedor,
+            cantidad_recibida=cantidad_convertida,
+            cantidad_disponible=cantidad_convertida,
+            costo_unitario=costo_unitario,
+            caducidad=caducidad,
+            numero_factura=factura,
+            estado=LOTE_VIGENTE,
+        )
+        db.add(nuevo_lote)
+        db.flush()
+        db.add(MovimientoInventario(
+            id_insumo=insumo.id_insumo,
+            id_lote=nuevo_lote.id_lote,
+            id_usuario=id_usuario,
+            tipo_movimiento="Entrada",
+            cantidad=cantidad_convertida,
+            motivo=f"Recepción del lote {codigo} (#{nuevo_lote.id_lote}) - Factura: {factura}",
+        ))
+        registrar_bitacora(db, id_usuario, "ENTRADA_INSUMO",
+                           f"{insumo.nombre} · +{cantidad_convertida:g} {insumo.unidad_medida} · Lote {codigo} · Factura {factura}")
+        db.commit()
+        db.refresh(nuevo_lote)
+        return {
+            "mensaje": "Lote registrado correctamente en inventario PEPS",
+            "id_lote": nuevo_lote.id_lote,
+            "codigo_lote": nuevo_lote.codigo_lote,
+            "insumo": insumo.nombre,
+            "cantidad_guardada": float(nuevo_lote.cantidad_disponible),
+            "unidad_base": insumo.unidad_medida,
+        }
+    except Exception:
+        db.rollback()
+        raise
+
+
+# =====================================================================
+# Lotes y caducidades (RF 5, RF 6, RF 6.1)
+# =====================================================================
+def nivel_alerta(estado: str, dias_restantes: Optional[int]) -> str:
+    """caducado | urgente (vence en <= 3 días) | preventivo (4 o 5 días) | ninguno. El frontend solo pinta."""
+    if estado == LOTE_CADUCADO:
+        return NIVEL_CADUCADO
+    if estado != LOTE_VIGENTE or dias_restantes is None:
+        return NIVEL_NINGUNO
+    if dias_restantes <= DIAS_ALERTA_URGENTE:
+        return NIVEL_URGENTE
+    if dias_restantes <= DIAS_ALERTA_PREVENTIVA:
+        return NIVEL_PREVENTIVO
+    return NIVEL_NINGUNO
+
+
+def listar_lotes(db: Session, incluir_costos: bool) -> dict:
+    """Lotes en orden PEPS. incluir_costos=False para el Cajero (RF 11.2: no ve montos)."""
+    hoy = hoy_local()   # "vence hoy / mañana" según el calendario del negocio
+    sincronizar_caducidades(db, hoy)
+
+    lotes = (
+        db.query(LoteInsumo)
+        .order_by(LoteInsumo.caducidad.is_(None).asc(), LoteInsumo.caducidad.asc(), LoteInsumo.fecha_entrada.asc())
+        .all()
+    )
+    existencias = existencias_vigentes(db, hoy)   # total vigente del insumo (igual que el semáforo)
+    resultado = []
+    for l in lotes:
+        ins = db.query(Insumo).filter(Insumo.id_insumo == l.id_insumo).first()
+        prov = db.query(Proveedor).filter(Proveedor.id_proveedor == l.id_proveedor).first() if l.id_proveedor else None
+
+        disp = float(l.cantidad_disponible)
+        estado = estado_lote(l, hoy)   # mismo criterio que la existencia vigente (RF 10)
+        dias_restantes = (l.caducidad - hoy).days if l.caducidad is not None else None
+        if estado == LOTE_AGOTADO:
+            semaforo, dias_restantes, texto_venc = "gris", None, "Sin existencias"
+        elif l.caducidad is None:
+            semaforo = "verde" if estado == LOTE_VIGENTE else "rojo"
+            texto_venc = "No perecedero"
+        elif dias_restantes < 0:
+            semaforo = "rojo"
+            texto_venc = "Venció ayer" if dias_restantes == -1 else f"Venció hace {abs(dias_restantes)} días"
+        elif estado == LOTE_CADUCADO:
+            semaforo, texto_venc = "rojo", "Bloqueado (Caducado)"
+        elif dias_restantes <= DIAS_ALERTA_URGENTE:
+            semaforo = "rojo"
+            texto_venc = "Vence hoy" if dias_restantes == 0 else ("Vence mañana" if dias_restantes == 1 else f"Vence en {dias_restantes} días")
+        elif dias_restantes <= DIAS_ALERTA_PREVENTIVA:
+            semaforo, texto_venc = "amarillo", f"Vence en {dias_restantes} días"
+        else:
+            semaforo, texto_venc = "verde", f"Vence en {dias_restantes} días"
+
+        fila = {
+            "id_lote": l.id_lote,
+            "codigo_lote": l.codigo_lote,
+            "id_insumo": l.id_insumo,
+            "insumo": ins.nombre if ins else f"Insumo #{l.id_insumo}",
+            "unidad": ins.unidad_medida if ins else "",
+            "proveedor": prov.nombre if prov else "Sin proveedor",
+            "cantidad_recibida": float(l.cantidad_recibida),
+            "cantidad_disponible": disp,
+            "caducidad": str(l.caducidad) if l.caducidad else None,
+            "dias_restantes": dias_restantes,
+            "texto_vencimiento": texto_venc,
+            "estado": estado,
+            "nivel_alerta": nivel_alerta(estado, dias_restantes),
+            "semaforo": semaforo,
+            "existencia_vigente_insumo": float(existencias.get(l.id_insumo, 0)),
+            "numero_factura": l.numero_factura or "—",
+            "fecha_entrada": formato_local(l.fecha_entrada, "%Y-%m-%d %H:%M"),
+        }
+        if incluir_costos:
+            fila["costo_unitario"] = float(l.costo_unitario)
+            fila["costo_unitario_base"] = round(costo_por_unidad_base(l, ins), 4)
+        resultado.append(fila)
+    return {"lotes": resultado}
+
+
+def resumen_caducidades(db: Session) -> dict:
+    """Número del badge de Caducidades: lotes caducados o que vencen en <= 5 días."""
+    lotes = listar_lotes(db, incluir_costos=False)["lotes"]
+    alertas = [l for l in lotes if l["nivel_alerta"] != NIVEL_NINGUNO]
+    return {
+        "alertas": len(alertas),
+        "caducados": sum(1 for l in alertas if l["nivel_alerta"] == NIVEL_CADUCADO),
+        "por_vencer": sum(1 for l in alertas if l["nivel_alerta"] in (NIVEL_URGENTE, NIVEL_PREVENTIVO)),
+        "fecha_negocio": str(hoy_local()),
+    }
+
+
+# =====================================================================
+# Mermas (RF 11, RF 11.1, RF 11.2, RF 14)
+# =====================================================================
+def es_administrador(usuario: Optional[Usuario]) -> bool:
+    return usuario is not None and "admin" in (usuario.rol or "").lower()
+
+
+def listar_mermas(db: Session, incluir_costos: bool = True) -> dict:
+    mermas = db.query(Merma).order_by(Merma.fecha.desc()).limit(50).all()
+    resultado = []
+    for m in mermas:
+        ins = db.query(Insumo).filter(Insumo.id_insumo == m.id_insumo).first()
+        usr = db.query(Usuario).filter(Usuario.id_usuario == m.id_usuario).first()
+        lote = db.get(LoteInsumo, m.id_lote) if m.id_lote else None
+        fila = {
+            "id_merma": m.id_merma,
+            "id_lote": m.id_lote,
+            "codigo_lote": lote.codigo_lote if lote else None,
+            "insumo": ins.nombre if ins else f"Insumo #{m.id_insumo}",
+            "unidad": ins.unidad_medida if ins else "",
+            "cantidad": float(m.cantidad),
+            "motivo": m.motivo,
+            "notas": m.notas or "",
+            "responsable": f"{usr.nombre_usuario} ({usr.rol})" if usr else f"Usuario #{m.id_usuario}",
+            "fecha": formato_local(m.fecha, "%d/%m/%Y %H:%M"),
+        }
+        if incluir_costos:
+            fila["costo_perdida"] = float(m.costo_perdida)
+        resultado.append(fila)
+    return {"mermas": resultado}
+
+
+def _calcular_merma(db: Session, id_lote: int, cantidad: float, bloquear: bool = False):
+    consulta = db.query(LoteInsumo).filter(LoteInsumo.id_lote == id_lote)
+    lote = (consulta.with_for_update() if bloquear else consulta).first()
+    if not lote:
+        raise NoEncontrado("Lote no encontrado.")
+    if cantidad <= 0 or cantidad > float(lote.cantidad_disponible):
+        raise DatosInvalidos("Cantidad inválida o mayor al saldo disponible del lote.")
+    ins = db.query(Insumo).filter(Insumo.id_insumo == lote.id_insumo).first()
+    costo = round(costo_por_unidad_base(lote, ins) * cantidad, 2)
+    return lote, ins, costo
+
+
+def previsualizar_merma(db: Session, usuario: Usuario, id_lote: int, cantidad: float) -> dict:
+    """
+    ¿Esta merma requerirá contraseña de Administrador? El límite vive solo aquí (backend).
+    RF 11.2: el costo solo se devuelve al Administrador; el Cajero recibe únicamente el aviso.
+    """
+    _lote, _ins, costo = _calcular_merma(db, id_lote, cantidad)
+    admin = es_administrador(usuario)
+    respuesta = {"requiere_autorizacion": (not admin) and costo > LIMITE_MERMA_SIN_AUTORIZACION,
+                 "limite": LIMITE_MERMA_SIN_AUTORIZACION}
+    if admin:
+        respuesta["costo"] = costo
+    return respuesta
+
+
+def registrar_merma(db: Session, usuario: Usuario, id_lote: int, cantidad: float, motivo: str,
+                    notas: Optional[str], password_admin: Optional[str]) -> dict:
+    """Baja del lote, merma, movimiento y bitácora en una transacción (RF 11, RF 11.1, RF 19)."""
+    if motivo not in MOTIVOS_MERMA:
+        raise DatosInvalidos("Motivo de merma no válido.")
+    try:
+        lote, ins, costo_perdida = _calcular_merma(db, id_lote, cantidad, bloquear=True)
+        id_autorizador = None
+        # RF 11.1: Merma > $100.00 MXN requiere contraseña de Administrador si la registra un Cajero
+        if costo_perdida > LIMITE_MERMA_SIN_AUTORIZACION and not es_administrador(usuario):
+            if not password_admin:
+                raise NoAutorizado("AUTORIZACION_REQUERIDA: Esta merma supera los $100.00 MXN y requiere contraseña de Administrador.")
+            administradores = (
+                db.query(Usuario)
+                .filter(func.lower(Usuario.rol).like("%admin%"), func.lower(Usuario.estado) == "activo")
+                .all()
+            )
+            admin = next((a for a in administradores if verificar(password_admin.strip(), a.contrasena)), None)
+            if not admin:
+                # 403 y no 401: el 401 significa "sesión vencida" y el frontend cerraría la sesión del cajero
+                raise NoAutorizado("Contraseña de Administrador incorrecta. Operación anulada.")
+            id_autorizador = admin.id_usuario
+
+        lote.cantidad_disponible = float(lote.cantidad_disponible) - cantidad
+        if lote.cantidad_disponible <= 0:
+            lote.estado = LOTE_AGOTADO
+        db.add(Merma(
+            id_lote=lote.id_lote,
+            id_insumo=lote.id_insumo,
+            id_usuario=usuario.id_usuario,
+            autorizado_por=id_autorizador,
+            cantidad=cantidad,
+            costo_perdida=costo_perdida,
+            motivo=motivo,
+            notas=(notas or "").strip() or None,
+        ))
+        db.add(MovimientoInventario(
+            id_insumo=lote.id_insumo,
+            id_lote=lote.id_lote,
+            id_usuario=usuario.id_usuario,
+            tipo_movimiento="Merma",
+            cantidad=cantidad,
+            motivo=f"Merma ({motivo}) - Lote {lote.codigo_lote} (#{lote.id_lote})",
+        ))
+        registrar_bitacora(db, usuario.id_usuario, "MERMA_REGISTRADA",
+                           f"{ins.nombre if ins else 'Insumo'} · -{cantidad:g} {ins.unidad_medida if ins else ''} · "
+                           f"Lote {lote.codigo_lote} · {motivo}")
+        db.commit()
+        return {"mensaje": "Merma registrada y descontada del lote.", "costo_perdida": costo_perdida}
+    except Exception:
+        db.rollback()
+        raise

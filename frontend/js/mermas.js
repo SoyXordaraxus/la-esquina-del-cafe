@@ -23,7 +23,11 @@ function obtenerLoteSeleccionado() {
   return lotesDisponibles.find(l => l.id_lote === id) || null;
 }
 
-function actualizarInfoLote() {
+let consultaPrevia = 0;   // descarta respuestas viejas si el usuario sigue escribiendo
+
+// RF 11.1 / RF 11.2: el backend dice si la merma requerirá contraseña de Administrador;
+// el costo solo llega si el usuario es Administrador (el límite de $100 vive en el backend).
+async function actualizarInfoLote() {
   const lote = obtenerLoteSeleccionado();
   const box = document.getElementById("detalle-lote-box");
   const inputCant = document.getElementById("input-cantidad");
@@ -43,24 +47,37 @@ function actualizarInfoLote() {
     `Caducidad: ${lote.caducidad || "No perecedero"} (${lote.estado})`;
 
   const cant = parseFloat(inputCant.value) || 0;
-  const costoEst = cant * lote.costo_unitario_base;
+  let vista = { requiere_autorizacion: false };
+  if (cant > 0 && cant <= lote.cantidad_disponible) {
+    const turno = ++consultaPrevia;
+    try {
+      const resp = await fetch(`${API_ALMACEN}/mermas/previsualizar`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id_lote: lote.id_lote, cantidad: cant }),
+      });
+      if (resp.ok) vista = await resp.json();
+    } catch (e) { /* sin vista previa: el backend vuelve a validar al registrar */ }
+    if (turno !== consultaPrevia) return;
+  }
 
-  // RF 11.2: Cajero NO ve el valor monetario exacto, solo alerta si supera $100
   if (esAdministrador()) {
     costoAdminSpan.style.display = "inline";
-    costoAdminSpan.textContent = `Costo estimado: $${costoEst.toFixed(2)} MXN`;
+    costoAdminSpan.textContent = typeof vista.costo === "number" ? `Costo estimado: $${vista.costo.toFixed(2)} MXN` : "";
   } else {
     costoAdminSpan.style.display = "none";
-    if (costoEst > 100) {
+    if (typeof vista.limite !== "number") return;   // sin vista previa se queda el aviso general de la página
+    const limite = `$${vista.limite.toFixed(2)} MXN`;
+    if (vista.requiere_autorizacion) {
       banner.style.background = "#fdf2f0";
       banner.style.borderColor = "#f5b5ae";
       banner.style.color = "#b42318";
-      banner.innerHTML = "⚠️ Alerta: El valor de esta merma supera los <strong>$100.00 MXN</strong>. Se solicitará clave de Administrador al confirmar.";
+      banner.innerHTML = `⚠️ Alerta: El valor de esta merma supera los <strong>${limite}</strong>. Se solicitará clave de Administrador al confirmar.`;
     } else {
       banner.style.background = "#fef6e7";
       banner.style.borderColor = "#f2c97d";
       banner.style.color = "#7a4b00";
-      banner.innerHTML = "Atención: Mermas mayores a <strong>$100.00 MXN</strong> registradas por Cajero requieren autorización de Administrador.";
+      banner.innerHTML = `Atención: Mermas mayores a <strong>${limite}</strong> registradas por Cajero requieren autorización de Administrador.`;
     }
   }
 }

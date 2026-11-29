@@ -29,18 +29,19 @@ function renderizarTabla() {
 
     let coincideVenc = true;
     if (venc === "alertas") {
-      coincideVenc = l.estado === "Caducado" || (l.estado === "Vigente" && l.dias_restantes !== null && l.dias_restantes <= 5);
+      coincideVenc = l.nivel_alerta !== "ninguno";
     } else if (venc === "urgente") {
-      coincideVenc = l.estado === "Vigente" && l.dias_restantes !== null && l.dias_restantes >= 0 && l.dias_restantes <= 3;
+      coincideVenc = l.nivel_alerta === "urgente";
     } else if (venc === "precaucion") {
-      coincideVenc = l.estado === "Vigente" && l.dias_restantes !== null && l.dias_restantes >= 4 && l.dias_restantes <= 5;
+      coincideVenc = l.nivel_alerta === "preventivo";
     }
 
     return coincideTexto && coincideEstado && coincideVenc;
   });
 
-  const caducadosCount = todosLosLotes.filter(l => l.estado === "Caducado").length;
-  const proximosCount = todosLosLotes.filter(l => l.estado === "Vigente" && l.dias_restantes !== null && l.dias_restantes <= 5).length;
+  // nivel_alerta lo calcula el backend (urgente <= 3 días, preventivo 4-5); aquí solo se pinta
+  const caducadosCount = todosLosLotes.filter(l => l.nivel_alerta === "caducado").length;
+  const proximosCount = todosLosLotes.filter(l => l.nivel_alerta === "urgente" || l.nivel_alerta === "preventivo").length;
 
   document.getElementById("resumen-conteo").innerHTML =
     `<strong>${filtrados.length} lotes</strong> · ${caducadosCount} caducados · ${proximosCount} próximos a vencer`;
@@ -103,9 +104,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     const data = await resp.json();
     todosLosLotes = data.lotes || [];
 
-    const alertasTotales = todosLosLotes.filter(
-      l => l.estado === "Caducado" || (l.estado === "Vigente" && l.dias_restantes !== null && l.dias_restantes <= 5)
-    ).length;
+    const alertasTotales = todosLosLotes.filter(l => l.nivel_alerta !== "ninguno").length;
     if (typeof ponerBadge === "function") ponerBadge("caducidades.html", alertasTotales);
 
     renderizarTabla();

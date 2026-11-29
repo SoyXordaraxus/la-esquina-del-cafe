@@ -39,7 +39,7 @@ TIPO_DEVOLUCION_A_MERMA = "DEVOLUCION_A_MERMA"
 ROL_ADMIN = "Administrador"
 
 # RF 5 / RF 6: estado del lote (services/estados.py)
-MOTIVO_MERMA_CADUCIDAD = "Caducidad"   # del catálogo MOTIVOS_MERMA de almacen.py
+MOTIVO_MERMA_CADUCIDAD = "Caducidad"   # del catálogo MOTIVOS_MERMA de inventario_service.py
 
 # RF 18: la cancelación no usa texto libre, solo motivos de catálogo.
 MOTIVOS_CANCELACION = (
