@@ -201,3 +201,11 @@ resultante está documentada en el README, sección 8 «Seguridad».
 | 7 | Con una contraseña corta el login respondía «contraseña de al menos 8 caracteres» y revelaba la regla (**CP-INT-05**). | Solo exige usuario y contraseña no vacíos; una contraseña corta da «Usuario o contraseña incorrectos.» y cuenta como intento fallido. Sin `minlength` en el campo del login. | `prueba_login_contrasena_corta.py` |
 | 8 | Respaldos decía «formato .SQL» y «14 tablas». | «Guarda una copia completa de la información del sistema…»; el botón «Descargar .SQL» pasa a «Descargar copia». | `prueba_respaldos_texto.py` |
 
+**Verificación con MySQL 8** (`./iniciar.sh mysql` sobre una base existente con el esquema
+anterior, sin `usuario.version_sesion`): el primer arranque aplicó las migraciones pendientes,
+entre ellas `usuario.version_sesion: columna agregada` (`INT NOT NULL DEFAULT 0`, 0 en las
+cuentas existentes). El login respondió 200 para el Administrador y el Cajero, y un token usado
+después de `POST /api/auth/logout` respondió 401 (`version_sesion` pasó de 0 a 1). El segundo
+arranque no volvió a aplicar ninguna migración ni dio errores, generó la clave de sesión y el
+código maestro y mostró el código una sola vez en la consola. «Olvidé mi contraseña» también
+tiene límite de intentos, con un conteo aparte del login (`prueba_intentos_recuperacion.py`).
