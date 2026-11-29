@@ -522,6 +522,7 @@ se prueban con Node si está instalado (si no, esas comprobaciones se omiten).
 | `prueba_limites.py` | Máximos de monto recibido, cantidades de recepción, precio, costo, factor, mínimo, receta, cantidad y total de venta, efectivo del corte y costos calculados (400 legible, NaN/Infinity incluidos, nunca 500; corrida también contra MySQL estricto). |
 | `prueba_lote.py` | Campo Lote en Recepción: obligatorio, formato, único por insumo y visible en todas las pantallas y reportes (RF 4). |
 | `prueba_migraciones.py` | Migraciones sobre una base con el esquema anterior: idempotentes y el sistema funciona después. |
+| `prueba_nombres_duplicados.py` | Productos e insumos rechazan nombres repetidos sin distinguir mayúsculas, acentos en mayúscula ni espacios; al editar, el propio nombre no cuenta. |
 | `prueba_nota_recepcion.py` | Nota de recepción opcional (antes factura `FAC-####`): texto libre de hasta 30 caracteres, única por insumo si se captura; ayuda bajo el campo Lote. |
 | `prueba_panel_acciones.py` | Botones de acciones del panel principal y badges. |
 | `prueba_puerto_api.py` | `config.js` usa el mismo origen cuando la página la sirve FastAPI (marca `/servidor-api.js`), con cualquier `PUERTO`; el 8000 fijo solo para `file://` y servidores estáticos externos. |

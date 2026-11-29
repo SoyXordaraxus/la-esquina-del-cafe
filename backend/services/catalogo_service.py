@@ -10,7 +10,6 @@ validados por el controlador (cualquier objeto con los atributos del esquema).
 """
 from typing import List, Optional
 
-from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from models import (
@@ -50,6 +49,25 @@ def _plural(n: int, singular: str, plural: str) -> str:
 #    Un insumo Inactivo no aparece en Recepción ni al armar recetas, pero sí
 #    en reportes, lotes e historial.
 # =========================================================
+def normalizar_nombre(texto: Optional[str]) -> str:
+    """Nombre como se guarda: sin espacios al inicio/fin y con los espacios internos colapsados."""
+    return " ".join((texto or "").split())
+
+
+def _clave_nombre(texto: Optional[str]) -> str:
+    """Clave para comparar nombres sin distinguir mayúsculas, acentos en mayúscula ni espacios.
+    Se compara en Python: LOWER() de SQLite no convierte letras acentuadas (É, Ñ)."""
+    return normalizar_nombre(texto).casefold()
+
+
+def _duplicado(db: Session, modelo, columna_id, nombre: str, excluir_id: Optional[int] = None):
+    clave = _clave_nombre(nombre)
+    for (id_fila, existente) in db.query(columna_id, modelo.nombre).all():
+        if id_fila != excluir_id and _clave_nombre(existente) == clave:
+            return existente
+    return None
+
+
 def _validar_numeros_insumo(datos) -> None:
     """Factor y mínimo dentro de lo que cabe en sus columnas (DECIMAL(10,4) y DECIMAL(10,2))."""
     validar_numero(datos.factor_conversion, "El factor de conversión", FACTOR_MAX, minimo=FACTOR_MIN)
@@ -157,7 +175,7 @@ def listar_insumos(db: Session, incluir_inactivos: bool = True):
 
 
 def crear_insumo(datos, db: Session, admin: Usuario):
-    nombre = datos.nombre.strip()
+    nombre = normalizar_nombre(datos.nombre)
     if not nombre:
         raise DatosInvalidos("El nombre del insumo es obligatorio.")
     if datos.unidad_medida not in UNIDADES_BASE_VALIDAS:
@@ -168,9 +186,9 @@ def crear_insumo(datos, db: Session, admin: Usuario):
         raise DatosInvalidos("El factor de conversión debe ser mayor a cero.")
     _validar_numeros_insumo(datos)
 
-    duplicado = db.query(Insumo).filter(func.lower(Insumo.nombre) == nombre.lower()).first()
+    duplicado = _duplicado(db, Insumo, Insumo.id_insumo, nombre)
     if duplicado:
-        raise DatosInvalidos("Ya existe un insumo registrado con ese nombre.")
+        raise DatosInvalidos(f"Ya existe un insumo registrado con ese nombre («{duplicado}»).")
 
     nuevo = Insumo(
         nombre=nombre,
@@ -199,7 +217,7 @@ def actualizar_insumo(id_insumo: int, datos, db: Session, admin: Usuario):
     if not insumo:
         raise NoEncontrado("Insumo no encontrado.")
 
-    nombre = datos.nombre.strip()
+    nombre = normalizar_nombre(datos.nombre)
     if not nombre:
         raise DatosInvalidos("El nombre del insumo es obligatorio.")
     if datos.unidad_medida not in UNIDADES_BASE_VALIDAS:
@@ -208,13 +226,9 @@ def actualizar_insumo(id_insumo: int, datos, db: Session, admin: Usuario):
         raise DatosInvalidos("El factor de conversión debe ser mayor a cero.")
     _validar_numeros_insumo(datos)
 
-    duplicado = (
-        db.query(Insumo)
-        .filter(func.lower(Insumo.nombre) == nombre.lower(), Insumo.id_insumo != id_insumo)
-        .first()
-    )
+    duplicado = _duplicado(db, Insumo, Insumo.id_insumo, nombre, excluir_id=id_insumo)
     if duplicado:
-        raise DatosInvalidos("Otro insumo ya tiene ese nombre.")
+        raise DatosInvalidos(f"Otro insumo ya tiene ese nombre («{duplicado}»).")
 
     # La unidad base no cambia si ya hay lotes, recetas o movimientos: sus cantidades se
     # guardaron en la unidad anterior (500 g no son 500 ml) y quedarían mal interpretadas.
@@ -357,9 +371,12 @@ def listar_productos_con_recetas(db: Session):
 
 
 def crear_producto(datos, db: Session, admin: Usuario):
-    nombre = datos.nombre.strip()
+    nombre = normalizar_nombre(datos.nombre)
     if not nombre:
         raise DatosInvalidos("El nombre del producto es obligatorio.")
+    duplicado = _duplicado(db, Producto, Producto.id_producto, nombre)
+    if duplicado:
+        raise DatosInvalidos(f"Ya existe un producto registrado con ese nombre («{duplicado}»).")
     _validar_numeros_producto(datos)
     _validar_receta(db, datos.receta, permitidos_inactivos=set())
 
@@ -396,9 +413,12 @@ def actualizar_producto(id_producto: int, datos, db: Session, admin: Usuario):
     if not producto:
         raise NoEncontrado("Producto no encontrado.")
 
-    nombre = datos.nombre.strip()
+    nombre = normalizar_nombre(datos.nombre)
     if not nombre:
         raise DatosInvalidos("El nombre del producto es obligatorio.")
+    duplicado = _duplicado(db, Producto, Producto.id_producto, nombre, excluir_id=id_producto)
+    if duplicado:
+        raise DatosInvalidos(f"Otro producto ya tiene ese nombre («{duplicado}»).")
 
     # Un producto inactivo puede conservar un insumo inactivo que ya tenía; uno activo, no.
     actuales = {r.id_insumo for r in db.query(Receta).filter(Receta.id_producto == id_producto).all()}
