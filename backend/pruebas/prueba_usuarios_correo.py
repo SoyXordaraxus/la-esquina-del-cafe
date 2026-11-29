@@ -25,6 +25,7 @@ from sqlalchemy import select  # noqa: E402
 import seed  # noqa: E402
 from database import SessionLocal  # noqa: E402
 from main import app  # noqa: E402
+from services.usuario_service import CODIGO_MAESTRO_RECUPERACION as CODIGO  # noqa: E402
 from models import Usuario  # noqa: E402
 
 fallas = []
@@ -87,9 +88,9 @@ print("== Login y recuperación con usuario o correo")
 ok(c.post("/api/auth/login", json={"usuario": "Cajero Dos", "contrasena": "Cafe2026"}).status_code == 200, "login por nombre de un usuario sin correo")
 ok(c.post("/api/auth/login", json={"usuario": "cuatro@cafe.mx", "contrasena": "Cafe2026"}).status_code == 200, "login por correo")
 ok(c.post("/api/auth/login", json={"usuario": "", "contrasena": "Cafe2026"}).status_code == 400, "login con usuario vacío no coincide con correos NULL")
-r = c.post("/api/auth/recuperar", json={"usuario": "Cajero Dos", "codigo_maestro": "CAFE-MAESTRO-2026", "nueva_contrasena": "Nueva2026"})
+r = c.post("/api/auth/recuperar", json={"usuario": "Cajero Dos", "codigo_maestro": CODIGO, "nueva_contrasena": "Nueva2026"})
 ok(r.status_code == 200, "recuperación por nombre de un usuario sin correo")
-r = c.post("/api/auth/recuperar", json={"usuario": "cuatro@cafe.mx", "codigo_maestro": "CAFE-MAESTRO-2026", "nueva_contrasena": "Nueva2026"})
+r = c.post("/api/auth/recuperar", json={"usuario": "cuatro@cafe.mx", "codigo_maestro": CODIGO, "nueva_contrasena": "Nueva2026"})
 ok(r.status_code == 200, "recuperación por correo")
 lista = {u["nombre_usuario"]: u for u in c.get("/api/admin/usuarios", headers=A).json()["usuarios"]}
 ok(lista["Cajero Dos"]["correo"] is None, "la lista de usuarios devuelve correo vacío como null")

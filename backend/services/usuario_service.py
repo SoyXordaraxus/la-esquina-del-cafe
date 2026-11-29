@@ -4,7 +4,6 @@ política de contraseñas (RF 1, RF 1.1, RF 14), inicio de sesión y recuperaci�
 código maestro (RF 1.2). Cada escritura va en una transacción con su bitácora.
 """
 import hmac
-import os
 import re
 from typing import Optional
 
@@ -14,13 +13,15 @@ from sqlalchemy.orm import Session
 from models import Usuario
 from services.bitacora import registrar_bitacora
 from services.contrasenas import MENSAJE_POLITICA, cumple_politica, hashear, necesita_rehash, verificar
-from services.errores import Conflicto, DatosInvalidos, NoAutorizado, NoEncontrado
+from services.errores import Conflicto, DatosInvalidos, ErrorNegocio, NoAutorizado, NoEncontrado
+from services.secretos import codigo_maestro
 from services.sesion import crear_token, rol_normalizado
 from services.tiempo import NOMBRE_ZONA, formato_local
 
 PATRON_CORREO = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
-# Código maestro del establecimiento para recuperar contraseñas sin correo (variable CODIGO_MAESTRO)
-CODIGO_MAESTRO_RECUPERACION = os.getenv("CODIGO_MAESTRO", "CAFE-MAESTRO-2026")
+# Código maestro del establecimiento para recuperar contraseñas sin correo: CODIGO_MAESTRO o,
+# si no está definido, uno aleatorio generado en el primer arranque (services/secretos.py).
+CODIGO_MAESTRO_RECUPERACION = codigo_maestro()
 
 
 class CredencialesInvalidas(NoAutorizado):
@@ -229,23 +230,57 @@ def iniciar_sesion(db: Session, usuario: str, contrasena: str) -> dict:
     }
 
 
+def _id_para_bitacora(db: Session, encontrado: Optional[Usuario]) -> Optional[int]:
+    """
+    La bitácora exige un usuario: el intento se anota en la cuenta afectada; si el dato no
+    corresponde a ninguna cuenta, en el primer Administrador (el detalle lo aclara).
+    """
+    if encontrado is not None:
+        return encontrado.id_usuario
+    admin = (db.query(Usuario).filter(func.lower(Usuario.rol).like("%admin%"))
+             .order_by(Usuario.id_usuario.asc()).first())
+    return admin.id_usuario if admin else None
+
+
+def _registrar_intento_fallido(db: Session, encontrado: Optional[Usuario], accion: str, detalle: str) -> None:
+    """Bitácora de un intento rechazado; se guarda aunque la operación falle. Nunca falla."""
+    try:
+        db.rollback()
+        id_usuario = _id_para_bitacora(db, encontrado)
+        if id_usuario is not None:
+            registrar_bitacora(db, id_usuario, accion, detalle)
+            db.commit()
+    except Exception:
+        db.rollback()
+
+
 def recuperar_contrasena(db: Session, usuario: str, codigo_maestro: str, nueva_contrasena: str) -> dict:
-    """El 403 por código incorrecto no es "sesión vencida" (config.js solo cierra sesión con 401)."""
-    codigo = (codigo_maestro or "").strip().encode("utf-8")
-    if not hmac.compare_digest(codigo, CODIGO_MAESTRO_RECUPERACION.encode("utf-8")):
-        raise NoAutorizado("El Código Maestro de recuperación es incorrecto.")
-
+    """
+    El 403 por código incorrecto no es "sesión vencida" (config.js solo cierra sesión con 401).
+    Cada intento queda en la bitácora: RECUPERACION_CONTRASENA si se cambió y
+    RECUPERACION_FALLIDA con el motivo si no (nunca se anota el código ni la contraseña).
+    """
     user_input = (usuario or "").strip()
-    nueva_pass = nueva_contrasena or ""   # sin strip: los espacios no cumplen la política (RF 1.1)
-    if not user_input:
-        raise DatosInvalidos("Escribe tu usuario o correo.")
-    validar_politica(nueva_pass)
+    encontrado = _buscar_por_usuario_o_correo(db, user_input) if user_input else None
+    cuenta = f"'{encontrado.nombre_usuario}'" if encontrado else f"inexistente '{user_input[:60]}'"
+    try:
+        codigo = (codigo_maestro or "").strip().encode("utf-8")
+        if not hmac.compare_digest(codigo, CODIGO_MAESTRO_RECUPERACION.encode("utf-8")):
+            raise NoAutorizado("El Código Maestro de recuperación es incorrecto.")
 
-    encontrado = _buscar_por_usuario_o_correo(db, user_input)
-    if not encontrado:
-        raise NoEncontrado("No se encontró ningún usuario o correo registrado con ese dato.")
-    if (encontrado.estado or "").lower() != "activo":
-        raise NoAutorizado("Esta cuenta está desactivada. Contacta al Administrador.")
+        nueva_pass = nueva_contrasena or ""   # sin strip: los espacios no cumplen la política (RF 1.1)
+        if not user_input:
+            raise DatosInvalidos("Escribe tu usuario o correo.")
+        validar_politica(nueva_pass)
+
+        if not encontrado:
+            raise NoEncontrado("No se encontró ningún usuario o correo registrado con ese dato.")
+        if (encontrado.estado or "").lower() != "activo":
+            raise NoAutorizado("Esta cuenta está desactivada. Contacta al Administrador.")
+    except ErrorNegocio as error:
+        _registrar_intento_fallido(db, encontrado, "RECUPERACION_FALLIDA",
+                                   f"Intento de recuperación de contraseña rechazado para la cuenta {cuenta}: {error.mensaje}")
+        raise
 
     encontrado.contrasena = hashear(nueva_pass)
     registrar_bitacora(db, encontrado.id_usuario, "RECUPERACION_CONTRASENA",

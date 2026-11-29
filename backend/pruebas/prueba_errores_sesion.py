@@ -109,7 +109,8 @@ from models import Usuario  # noqa: E402
 from services.usuario_service import CODIGO_MAESTRO_RECUPERACION  # noqa: E402
 from services.contrasenas import es_hash, verificar  # noqa: E402
 
-ok(CODIGO_MAESTRO_RECUPERACION == os.getenv("CODIGO_MAESTRO", "CAFE-MAESTRO-2026"), "código maestro sale de CODIGO_MAESTRO (por defecto CAFE-MAESTRO-2026)")
+ok(CODIGO_MAESTRO_RECUPERACION and CODIGO_MAESTRO_RECUPERACION != "CAFE-MAESTRO-2026",
+   "código maestro de CODIGO_MAESTRO o aleatorio local (nunca el antiguo CAFE-MAESTRO-2026)")
 REC = {"usuario": "osvaldo@esquinadelcafe.mx", "codigo_maestro": CODIGO_MAESTRO_RECUPERACION}
 r = c.post("/api/auth/recuperar", json={**REC, "codigo_maestro": "CODIGO-MALO", "nueva_contrasena": "nueva2026"})
 ok(r.status_code == 403 and "Código Maestro" in r.json()["detail"], f"código maestro incorrecto -> {r.status_code}: {r.json().get('detail')}")

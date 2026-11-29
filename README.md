@@ -325,8 +325,10 @@ rol solo puede ser Administrador o Cajero.
 
 **Recuperar contraseña:** en el login, "¿Olvidaste tu contraseña?" pide el usuario o correo,
 el **código maestro** del establecimiento y la nueva contraseña (alfanumérica, mínimo 8
-caracteres). El código maestro es el valor de `CODIGO_MAESTRO` (por omisión
-`CAFE-MAESTRO-2026`); cámbialo en `.env` para uso real. Queda registrado en la bitácora.
+caracteres). El código maestro es el valor de `CODIGO_MAESTRO`; si no está definido, el
+sistema genera uno aleatorio en el primer arranque, lo muestra **una sola vez** en la consola
+y lo guarda en `backend/.codigo_maestro` (ver [Seguridad](#seguridad)). Cada intento, exitoso
+o fallido, queda registrado en la bitácora (`RECUPERACION_CONTRASENA` / `RECUPERACION_FALLIDA`).
 No se puede recuperar la contraseña de una cuenta desactivada.
 
 ### Reiniciar la base de datos de prueba
@@ -382,8 +384,8 @@ En Windows se escriben en `.env` (ver `.env.ejemplo`); en Linux/macOS se exporta
 | Variable | Para qué sirve | Por omisión | Ejemplo |
 |---|---|---|---|
 | `DATABASE_URL` | Conexión a la base de datos. Obligatoria (los scripts de arranque la definen en modo SQLite y en `iniciar.sh mysql`). | — | `mysql+pymysql://root:clave@127.0.0.1:3306/la_esquina_del_cafe` · `sqlite:///./esquina.db` |
-| `SECRET_KEY` | Clave para firmar los tokens de sesión. Sin ella se usa una clave de desarrollo y aparece un aviso. | clave de desarrollo | `un-texto-largo-y-secreto` |
-| `CODIGO_MAESTRO` | Código para recuperar contraseñas desde el login. | `CAFE-MAESTRO-2026` | `MiCafe-2027` |
+| `SECRET_KEY` | Clave para firmar los tokens de sesión. Normalmente no se define: el sistema genera una aleatoria en el primer arranque y la guarda en `backend/.clave_sesion` (no se sube a git). | aleatoria local | texto largo y aleatorio |
+| `CODIGO_MAESTRO` | Código para recuperar contraseñas desde el login. Si no se define, se genera uno aleatorio en el primer arranque, se muestra una sola vez en la consola y se guarda en `backend/.codigo_maestro`. Los valores de ejemplo publicados se ignoran. | aleatorio local | `EJEMPLO-NO-FUNCIONA` (ficticio, se ignora) |
 | `TZ_NEGOCIO` | Zona horaria del negocio: define "hoy", los filtros por día y las horas mostradas. En la base todo se guarda en UTC. | `America/Mexico_City` | `America/Monterrey` |
 | `SESION_HORAS` | Horas que dura una sesión antes de pedir login otra vez. | `12` | `8` |
 | `HORA_RESPALDO` | Hora del respaldo diario (`HH:MM`, hora del negocio). Si el equipo está apagado a esa hora, el respaldo se hace al arrancar. Un valor inválido usa 23:00. | `23:00` | `22:30` |

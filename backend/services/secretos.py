@@ -1,11 +1,12 @@
 """
-Secretos locales del establecimiento: clave para firmar sesiones.
+Secretos locales del establecimiento: clave para firmar sesiones y código maestro.
 
-Si SECRET_KEY no está definida en el entorno, el valor se genera al azar
+Si SECRET_KEY o CODIGO_MAESTRO no están definidas en el entorno, el valor se genera al azar
 la primera vez (módulo secrets) y se guarda en un archivo local, ignorado por git y con
 permisos solo para el dueño (0600), para reutilizarlo en los siguientes arranques:
 
     backend/.clave_sesion     clave para firmar los tokens (SECRET_KEY)
+    backend/.codigo_maestro   código maestro de recuperación (CODIGO_MAESTRO)
 
 Nunca se usa un valor fijo escrito en el código. La carpeta se puede cambiar con
 ESQUINA_SECRETOS_DIR (las pruebas usan una carpeta temporal).
@@ -19,12 +20,15 @@ from typing import Callable, Tuple
 logger = logging.getLogger("esquina.secretos")
 
 ARCHIVO_CLAVE = ".clave_sesion"
+ARCHIVO_CODIGO = ".codigo_maestro"
 
 # Valores publicados en el repositorio (versiones anteriores, .env.ejemplo, README): si alguien
 # copia el ejemplo tal cual, se tratan como "no definida" y se usa el valor local aleatorio.
 VALORES_PUBLICOS = {
     "esquina-del-cafe-clave-de-desarrollo",
     "cambia-esto-por-un-texto-largo-y-secreto",
+    "CAFE-MAESTRO-2026",
+    "EJEMPLO-NO-FUNCIONA",
 }
 
 
@@ -78,4 +82,38 @@ def clave_sesion() -> str:
     if nuevo:
         logger.warning("SECRET_KEY no está definida: se generó una clave aleatoria en %s "
                        "(se reutiliza en los siguientes arranques).", carpeta_secretos() / ARCHIVO_CLAVE)
+    return valor
+
+
+def _generar_codigo() -> str:
+    # Legible para dictarlo o anotarlo: 4 grupos de 4 caracteres sin 0/O ni 1/I/L
+    alfabeto = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+    grupos = ["".join(secrets.choice(alfabeto) for _ in range(4)) for _ in range(4)]
+    return "-".join(grupos)
+
+
+def codigo_maestro() -> str:
+    """CODIGO_MAESTRO del entorno o el código local aleatorio; al crearlo se muestra una sola vez."""
+    del_entorno = _del_entorno("CODIGO_MAESTRO")
+    if del_entorno:
+        return del_entorno
+    valor, nuevo = _leer_o_generar(ARCHIVO_CODIGO, _generar_codigo)
+    if nuevo:
+        ruta = carpeta_secretos() / ARCHIVO_CODIGO
+        aviso = (
+            "\n" + "=" * 70 +
+            "\n  CÓDIGO MAESTRO DE RECUPERACIÓN (se muestra solo esta vez)\n"
+            f"\n      {valor}\n"
+            "\n  Sirve para restablecer contraseñas desde \"Olvidé mi contraseña\" en el"
+            "\n  inicio de sesión. Anótalo y guárdalo en un lugar seguro: quien lo tenga"
+            "\n  puede cambiar la contraseña de cualquier cuenta, incluida la del Administrador."
+            f"\n  Queda guardado en {ruta} (no se sube a git)."
+            "\n  Para usar otro código define CODIGO_MAESTRO en .env o en el entorno.\n" +
+            "=" * 70 + "\n"
+        )
+        try:
+            print(aviso, flush=True)
+        except UnicodeEncodeError:   # consola sin UTF-8 (Windows antiguo)
+            print(aviso.encode("ascii", "replace").decode("ascii"), flush=True)
+        logger.warning("Se generó un código maestro nuevo en %s (mostrado una sola vez en la consola).", ruta)
     return valor
