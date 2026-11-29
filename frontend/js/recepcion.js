@@ -103,7 +103,7 @@ async function cargarTablaLotes() {
         <td style="padding:10px;">${escaparHtml(l.proveedor)}</td>
         <td style="padding:10px;">${l.cantidad_recibida} ${escaparHtml(l.unidad)}</td>
         <td style="padding:10px; font-weight:600;">${l.cantidad_disponible} ${escaparHtml(l.unidad)}</td>
-        <td style="padding:10px;">${escaparHtml(l.caducidad)}</td>
+        <td style="padding:10px;">${escaparHtml(l.caducidad || "No perecedero")}</td>
         <td style="padding:10px;">${escaparHtml(l.numero_factura)}</td>
       </tr>
     `).join("");
