@@ -529,6 +529,7 @@ se prueban con Node si está instalado (si no, esas comprobaciones se omiten).
 | `prueba_unidades_selectores.py` | Unidad base visible en los selectores de insumo de recetas, recepción y mermas. |
 | `prueba_usuarios_admin.py` | Un Administrador no puede desactivarse ni quitarse el rol y nunca quedan 0 Administradores activos (400); `usuarios.js` lo bloquea; flujo del formulario: contraseña con símbolo → mensaje, sin símbolo → guarda. |
 | `prueba_usuarios_correo.py` | Correo de usuario opcional y único si se captura. |
+| `prueba_xss_semaforo.py` | `semaforo.js` escapa nombre, categoría, código, unidad y etiquetas (tarjetas, filtros y modal); un insumo `<img src=x onerror=...>` no genera etiquetas ni atributos. |
 | `prueba_zona_horaria.py` | Una venta a las 23:30 hora de México cuenta en ese día aunque en UTC ya sea el siguiente. |
 
 ### Migraciones de bases existentes

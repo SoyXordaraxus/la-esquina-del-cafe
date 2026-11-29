@@ -3,6 +3,13 @@ const API_SEMAFORO = `${API_BASE}/api/inventario/semaforo`;
 let productosInventario = [];
 let colorActivo = "todos";
 
+// Todo texto que viene del backend (nombres, categorías, código, unidad, etiquetas) se escapa
+// antes de insertarlo como HTML: un insumo llamado <img src=x onerror=...> no debe ejecutar nada.
+const esc = t => escaparHtml(t === null || t === undefined ? "" : t);
+// El color se usa como clase CSS: solo los tres del semáforo
+const COLORES_SEMAFORO = ["verde", "amarillo", "rojo"];
+const colorSeguro = c => (COLORES_SEMAFORO.includes(c) ? c : "gris");
+
 async function cargarInventario() {
   try {
     const res = await fetch(API_SEMAFORO);
@@ -28,7 +35,7 @@ function poblarCategorias() {
 
   const elegida = selectCat.value;   // se conserva el filtro al recargar
   selectCat.innerHTML = `<option value="todas">Todas las categorías</option>` +
-    categorias.map(c => `<option value="${c}">${c}</option>`).join("");
+    categorias.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join("");
   if (categorias.includes(elegida)) selectCat.value = elegida;
 
   actualizarSubcategorias();
@@ -46,7 +53,7 @@ function actualizarSubcategorias() {
 
   const elegida = selectSub.value;
   selectSub.innerHTML = `<option value="todas">Todas las subcategorías</option>` +
-    subcategorias.map(s => `<option value="${s}">${s}</option>`).join("");
+    subcategorias.map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join("");
   if (subcategorias.includes(elegida)) selectSub.value = elegida;
 
   aplicarFiltros();
@@ -73,7 +80,7 @@ function aplicarFiltros() {
     const okCat = cat === "todas" || p.categoria === cat;
     const okSub = sub === "todas" || p.subcategoria === sub;
     const okColor = colorActivo === "todos" || p.semaforo.color === colorActivo;
-    const okTexto = p.nombre.toLowerCase().includes(texto) || p.codigo.toLowerCase().includes(texto);
+    const okTexto = String(p.nombre).toLowerCase().includes(texto) || String(p.codigo).toLowerCase().includes(texto);
     return okCat && okSub && okColor && okTexto;
   });
 
@@ -90,34 +97,34 @@ function renderizarTarjetas(lista) {
   }
 
   grid.innerHTML = lista.map(p => `
-    <article class="prod-card ${p.semaforo.color}">
+    <article class="prod-card ${colorSeguro(p.semaforo.color)}">
       <div>
         <div class="prod-top">
           <span class="prod-estado">
-            <span class="punto-lg punto-${p.semaforo.color}"></span>
-            ${p.semaforo.etiqueta}
+            <span class="punto-lg punto-${colorSeguro(p.semaforo.color)}"></span>
+            ${esc(p.semaforo.etiqueta)}
           </span>
-          <span class="prod-codigo">${p.codigo}</span>
+          <span class="prod-codigo">${esc(p.codigo)}</span>
         </div>
-        <h2 class="prod-nombre">${p.nombre}</h2>
+        <h2 class="prod-nombre">${esc(p.nombre)}</h2>
       </div>
 
       <div class="prod-metricas">
         <div>
           <span class="metrica-label">Existencia actual</span>
-          <span class="metrica-actual">${p.existencia_actual}</span>
-          <span class="metrica-unidad">${p.unidad}</span>
+          <span class="metrica-actual">${esc(p.existencia_actual)}</span>
+          <span class="metrica-unidad">${esc(p.unidad)}</span>
         </div>
         <div>
           <span class="metrica-label">Existencia mínima</span>
-          <span class="metrica-minima">${p.existencia_minima}</span>
-          <span class="metrica-unidad">${p.unidad}</span>
+          <span class="metrica-minima">${esc(p.existencia_minima)}</span>
+          <span class="metrica-unidad">${esc(p.unidad)}</span>
         </div>
       </div>
 
       <div class="prod-footer">
-        <span class="prod-pct">${p.semaforo.porcentaje}% del mínimo</span>
-        <button type="button" class="prod-link" onclick="verDetalleProducto(${p.id})">Consultar detalle →</button>
+        <span class="prod-pct">${esc(p.semaforo.porcentaje)}% del mínimo</span>
+        <button type="button" class="prod-link" onclick="verDetalleProducto(${Number(p.id)})">Consultar detalle →</button>
       </div>
     </article>
   `).join("");
@@ -129,10 +136,10 @@ function verDetalleProducto(id) {
 
   document.getElementById("modal-prod-titulo").textContent = `${prod.nombre} (${prod.codigo})`;
   document.getElementById("modal-prod-contenido").innerHTML = `
-    <p><strong>Categoría:</strong> ${prod.categoria} · ${prod.subcategoria}</p>
-    <p><strong>Existencia actual:</strong> ${prod.existencia_actual} ${prod.unidad}</p>
-    <p><strong>Existencia mínima:</strong> ${prod.existencia_minima} ${prod.unidad}</p>
-    <p><strong>Nivel actual:</strong> ${prod.semaforo.porcentaje}% del mínimo (${prod.semaforo.etiqueta})</p>
+    <p><strong>Categoría:</strong> ${esc(prod.categoria)} · ${esc(prod.subcategoria)}</p>
+    <p><strong>Existencia actual:</strong> ${esc(prod.existencia_actual)} ${esc(prod.unidad)}</p>
+    <p><strong>Existencia mínima:</strong> ${esc(prod.existencia_minima)} ${esc(prod.unidad)}</p>
+    <p><strong>Nivel actual:</strong> ${esc(prod.semaforo.porcentaje)}% del mínimo (${esc(prod.semaforo.etiqueta)})</p>
   `;
   abrirModal("modal-detalle-producto");
 }
