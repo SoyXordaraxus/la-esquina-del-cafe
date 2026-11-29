@@ -27,6 +27,7 @@ from services.bitacora import registrar_bitacora
 from services.contrasenas import verificar
 from services.errores import Conflicto, DatosInvalidos, NoAutorizado, NoEncontrado
 from services.estados import LOTE_AGOTADO, LOTE_CADUCADO, LOTE_VIGENTE
+from services.limites import CANTIDAD_LOTE_MAX, COSTO_UNITARIO_MAX, validar_dinero_calculado, validar_numero
 from services.tiempo import formato_local, hoy_local
 
 
@@ -252,8 +253,10 @@ def registrar_entrada_lote(db: Session, id_usuario: int, id_insumo: int, codigo_
             raise NoEncontrado("El insumo seleccionado no existe.")
         if (insumo.estado or "Activo").strip().lower() != "activo":
             raise Conflicto(f"El insumo «{insumo.nombre}» está inactivo. Actívalo en Insumos para poder recibir lotes.")
+        validar_numero(cantidad_ingresada, "La cantidad recibida", CANTIDAD_LOTE_MAX)
         if cantidad_ingresada <= 0:
             raise DatosInvalidos("La cantidad recibida debe ser mayor a 0.")
+        validar_numero(costo_unitario, "El costo por unidad de compra", COSTO_UNITARIO_MAX, dinero=True)
         if insumo.es_perecedero and not caducidad:
             raise DatosInvalidos("Este insumo es perecedero y requiere fecha de caducidad.")
         # RF 4.1: la fecha de caducidad debe ser >= fecha actual
@@ -279,6 +282,11 @@ def registrar_entrada_lote(db: Session, id_usuario: int, id_insumo: int, codigo_
             raise Conflicto(f"El lote {codigo} ya está registrado para «{insumo.nombre}». Revisa el código del lote.")
 
         cantidad_convertida = convertir_a_unidad_base(cantidad_ingresada, unidad_compra, insumo)
+        if cantidad_convertida > CANTIDAD_LOTE_MAX:
+            raise DatosInvalidos(
+                f"La cantidad recibida equivale a {cantidad_convertida:,.0f} {insumo.unidad_medida}; el máximo por lote es "
+                f"{CANTIDAD_LOTE_MAX:,} {insumo.unidad_medida}. Regístrala en varios lotes."
+            )
         nuevo_lote = LoteInsumo(
             id_insumo=insumo.id_insumo,
             codigo_lote=codigo,
@@ -446,10 +454,12 @@ def _calcular_merma(db: Session, id_lote: int, cantidad: float, bloquear: bool =
     lote = (consulta.with_for_update() if bloquear else consulta).first()
     if not lote:
         raise NoEncontrado("Lote no encontrado.")
+    validar_numero(cantidad, "La cantidad", CANTIDAD_LOTE_MAX)
     if cantidad <= 0 or cantidad > float(lote.cantidad_disponible):
         raise DatosInvalidos("Cantidad inválida o mayor al saldo disponible del lote.")
     ins = db.query(Insumo).filter(Insumo.id_insumo == lote.id_insumo).first()
     costo = round(costo_por_unidad_base(lote, ins) * cantidad, 2)
+    validar_dinero_calculado(costo, "El costo de la merma")
     return lote, ins, costo
 
 

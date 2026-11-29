@@ -519,6 +519,7 @@ se prueban con Node si está instalado (si no, esas comprobaciones se omiten).
 | `prueba_dialogos_insumos.py` | Insumo usado en productos activos: Eliminar y Desactivar solo informan y listan los productos (sin ofrecer Desactivar); «Esta acción no se puede deshacer» solo en acciones irreversibles (diálogo real de `menu.js`). |
 | `prueba_errores_sesion.py` | Mensajes de error y cierre de sesión. |
 | `prueba_inventario_vigente.py` | Inventario, Caducidades, Panel y Caja muestran la misma existencia vigente tras cada movimiento; semáforo en tiempo real (RF 8, 10). |
+| `prueba_limites.py` | Máximos de monto recibido, cantidades de recepción, precio, costo, factor, mínimo, receta, cantidad y total de venta, efectivo del corte y costos calculados (400 legible, NaN/Infinity incluidos, nunca 500; corrida también contra MySQL estricto). |
 | `prueba_lote.py` | Campo Lote en Recepción: obligatorio, formato, único por insumo y visible en todas las pantallas y reportes (RF 4). |
 | `prueba_migraciones.py` | Migraciones sobre una base con el esquema anterior: idempotentes y el sistema funciona después. |
 | `prueba_nota_recepcion.py` | Nota de recepción opcional (antes factura `FAC-####`): texto libre de hasta 30 caracteres, única por insumo si se captura; ayuda bajo el campo Lote. |
@@ -536,6 +537,16 @@ se prueban con Node si está instalado (si no, esas comprobaciones se omiten).
 | `prueba_usuarios_correo.py` | Correo de usuario opcional y único si se captura. |
 | `prueba_xss_semaforo.py` | `semaforo.js` escapa nombre, categoría, código, unidad y etiquetas (tarjetas, filtros y modal); un insumo `<img src=x onerror=...>` no genera etiquetas ni atributos. |
 | `prueba_zona_horaria.py` | Una venta a las 23:30 hora de México cuenta en ese día aunque en UTC ya sea el siguiente. |
+
+### Límites de los valores capturados
+
+Para que ningún número desborde su columna `DECIMAL` en MySQL (que en modo estricto lo rechaza
+con error), `backend/services/limites.py` concentra los máximos y se validan antes de guardar,
+con un mensaje legible (400): precio $100,000.00; costo por unidad de compra $1,000,000.00;
+cantidad de un lote 10,000,000 en unidad base; monto recibido $100,000.00; total de una venta
+$1,000,000.00; 999 piezas por producto en una venta; factor de conversión de 0.0001 a 100,000;
+mínimo 10,000,000; efectivo contado del corte $10,000,000.00. Si aun así la base rechaza un
+valor, el sistema responde 400 y no 500.
 
 ### Migraciones de bases existentes
 

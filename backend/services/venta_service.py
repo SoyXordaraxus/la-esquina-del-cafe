@@ -22,6 +22,9 @@ from models import (
 from services.bitacora import registrar_bitacora
 from services.estados import LOTE_AGOTADO, LOTE_CADUCADO, LOTE_VIGENTE
 from services.inventario_service import costo_base_decimal, existencias_vigentes, lotes_vigentes
+from services.limites import (
+    CANTIDAD_VENTA_MAX, EFECTIVO_CORTE_MAX, MONTO_RECIBIDO_MAX, TOTAL_VENTA_MAX, validar_dinero_calculado, validar_numero,
+)
 from services.tiempo import ahora_utc, hoy_local, iso_local, rango_utc
 
 FORMA_EFECTIVO = "Efectivo"
@@ -287,6 +290,10 @@ def registrar_venta(db: Session, id_usuario: int, forma_pago: str, monto_recibid
         pedido[int(item["id_producto"])] += cantidad
     if not pedido:
         raise DatosInvalidos("La comanda está vacía.")
+    if max(pedido.values()) > CANTIDAD_VENTA_MAX:
+        raise DatosInvalidos(f"La cantidad de un producto no puede ser mayor a {CANTIDAD_VENTA_MAX} por venta.")
+    if forma == FORMA_EFECTIVO and monto_recibido is not None:
+        validar_numero(monto_recibido, "El monto recibido", MONTO_RECIBIDO_MAX, dinero=True)
 
     hoy = hoy_local()
 
@@ -306,6 +313,8 @@ def registrar_venta(db: Session, id_usuario: int, forma_pago: str, monto_recibid
                 raise DatosInvalidos(f"El producto {id_producto} no existe o no está disponible.")
 
         total = _dinero(sum(_dec(productos[i].precio_venta) * c for i, c in pedido.items()))
+        if total > Decimal(str(TOTAL_VENTA_MAX)):
+            raise DatosInvalidos(f"El total de la venta no puede ser mayor a ${TOTAL_VENTA_MAX:,.2f}. Divide la comanda.")
 
         # 2. Validación de pago
         if forma == FORMA_EFECTIVO:
@@ -407,7 +416,7 @@ def registrar_venta(db: Session, id_usuario: int, forma_pago: str, monto_recibid
                         id_detalle_venta=detalle.id_detalle,
                         id_lote=lote.id_lote,
                         cantidad_descontada=tomar,
-                        costo_aplicado=_dinero(tomar * _costo_base(lote, insumo)),
+                        costo_aplicado=_dinero(validar_dinero_calculado(tomar * _costo_base(lote, insumo), "El costo de los insumos")),
                     ))
                     db.add(MovimientoInventario(
                         id_insumo=r.id_insumo,
@@ -640,7 +649,8 @@ def _restituir(db: Session, venta: Venta, id_usuario: int, partes: list, hoy: da
             if costo_aplicado is not None:
                 costo_perdida = _dinero(costo_aplicado)
             elif lote is not None:
-                costo_perdida = _dinero(cantidad * _costo_base(lote, db.get(Insumo, id_insumo)))
+                costo_perdida = _dinero(validar_dinero_calculado(cantidad * _costo_base(lote, db.get(Insumo, id_insumo)),
+                                                                 "El costo de la merma por devolución"))
             else:
                 costo_perdida = Decimal("0.00")
             if lote is not None and _dec(lote.cantidad_disponible) > 0:
@@ -870,6 +880,7 @@ def cerrar_corte(db: Session, fecha: date, id_usuario: int, efectivo_fisico) -> 
     """Guarda el corte del día con el efectivo contado y la diferencia; uno por día. Bitácora incluida."""
     if fecha > hoy_local():
         raise DatosInvalidos("No se puede cerrar el corte de un día que aún no llega.")
+    validar_numero(efectivo_fisico, "El efectivo contado", EFECTIVO_CORTE_MAX, dinero=True)
     fisico = _dinero(efectivo_fisico)
     if fisico < 0:
         raise DatosInvalidos("El efectivo contado no puede ser negativo.")

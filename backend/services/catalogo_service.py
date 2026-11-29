@@ -19,6 +19,9 @@ from models import (
 )
 from services.bitacora import registrar_bitacora
 from services.errores import Conflicto, DatosInvalidos, NoEncontrado
+from services.limites import (
+    FACTOR_MAX, FACTOR_MIN, MINIMO_REPOSICION_MAX, PRECIO_MAX, RECETA_CANTIDAD_MAX, validar_numero,
+)
 
 UNIDADES_BASE_VALIDAS = ("g", "ml", "pza")
 UNIDADES_COMPRA_VALIDAS = ("kg", "L", "cja", "paq", "g", "ml", "pza")
@@ -47,6 +50,18 @@ def _plural(n: int, singular: str, plural: str) -> str:
 #    Un insumo Inactivo no aparece en Recepción ni al armar recetas, pero sí
 #    en reportes, lotes e historial.
 # =========================================================
+def _validar_numeros_insumo(datos) -> None:
+    """Factor y mínimo dentro de lo que cabe en sus columnas (DECIMAL(10,4) y DECIMAL(10,2))."""
+    validar_numero(datos.factor_conversion, "El factor de conversión", FACTOR_MAX, minimo=FACTOR_MIN)
+    validar_numero(datos.minimo_reposicion, "El umbral mínimo", MINIMO_REPOSICION_MAX, minimo=0)
+
+
+def _validar_numeros_producto(datos) -> None:
+    validar_numero(datos.precio_venta, "El precio de venta", PRECIO_MAX, minimo=0.01, dinero=True)
+    for r in datos.receta:
+        validar_numero(r.cantidad_necesaria, "La cantidad de cada insumo en la receta", RECETA_CANTIDAD_MAX)
+
+
 def es_activo(estado: Optional[str]) -> bool:
     return (estado or "Activo").strip().lower() == "activo"
 
@@ -151,6 +166,7 @@ def crear_insumo(datos, db: Session, admin: Usuario):
         raise DatosInvalidos("Unidad de compra no válida.")
     if datos.factor_conversion <= 0:
         raise DatosInvalidos("El factor de conversión debe ser mayor a cero.")
+    _validar_numeros_insumo(datos)
 
     duplicado = db.query(Insumo).filter(func.lower(Insumo.nombre) == nombre.lower()).first()
     if duplicado:
@@ -190,6 +206,7 @@ def actualizar_insumo(id_insumo: int, datos, db: Session, admin: Usuario):
         raise DatosInvalidos("Unidad base no válida.")
     if datos.factor_conversion <= 0:
         raise DatosInvalidos("El factor de conversión debe ser mayor a cero.")
+    _validar_numeros_insumo(datos)
 
     duplicado = (
         db.query(Insumo)
@@ -343,6 +360,7 @@ def crear_producto(datos, db: Session, admin: Usuario):
     nombre = datos.nombre.strip()
     if not nombre:
         raise DatosInvalidos("El nombre del producto es obligatorio.")
+    _validar_numeros_producto(datos)
     _validar_receta(db, datos.receta, permitidos_inactivos=set())
 
     try:
@@ -384,6 +402,7 @@ def actualizar_producto(id_producto: int, datos, db: Session, admin: Usuario):
 
     # Un producto inactivo puede conservar un insumo inactivo que ya tenía; uno activo, no.
     actuales = {r.id_insumo for r in db.query(Receta).filter(Receta.id_producto == id_producto).all()}
+    _validar_numeros_producto(datos)
     _validar_receta(db, datos.receta, permitidos_inactivos=set() if es_activo(producto.estado) else actuales)
 
     try:

@@ -4,6 +4,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy.exc import DataError
 
 from database import SessionLocal, engine
 from migraciones import aplicar_migraciones
@@ -32,6 +33,15 @@ app.add_middleware(
 @app.exception_handler(ErrorNegocio)
 async def error_de_negocio(_request: Request, error: ErrorNegocio):
     return JSONResponse(status_code=error.codigo, content={"detail": error.mensaje})
+
+
+# Red de seguridad (services/limites.py valida antes): si aun así un número no cabe en su
+# columna (MySQL estricto: "Out of range value"), respuesta legible y nunca un 500.
+@app.exception_handler(DataError)
+async def valor_fuera_de_rango(_request: Request, error: DataError):
+    logger.warning("Valor rechazado por la base de datos: %s", error.orig)
+    return JSONResponse(status_code=400, content={
+        "detail": "Uno de los valores capturados es demasiado grande o no tiene un formato válido. Revisa las cantidades y montos."})
 
 
 # Caché del navegador:
