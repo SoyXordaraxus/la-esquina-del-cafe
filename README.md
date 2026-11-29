@@ -311,6 +311,9 @@ presentaciones van entre paréntesis, p. ej. "Yogur natural (envase de 150 g)"),
 que usó el equipo evaluador, y tres ventas reales del turno registradas con el mismo servicio
 de Caja (con detalle y consumo PEPS).
 
+**Administradores:** un Administrador no puede desactivar su propia cuenta ni quitarse el rol, y
+siempre debe quedar al menos un Administrador activo (el sistema lo rechaza con un mensaje).
+
 **Recuperar contraseña:** en el login, "¿Olvidaste tu contraseña?" pide el usuario o correo,
 el **código maestro** del establecimiento y la nueva contraseña (alfanumérica, mínimo 8
 caracteres). El código maestro es el valor de `CODIGO_MAESTRO` (por omisión
@@ -522,6 +525,7 @@ se prueban con Node si está instalado (si no, esas comprobaciones se omiten).
 | `prueba_stock_insuficiente.py` | Cobro con stock insuficiente -> 409 sin efectos; cobros simultáneos sin vender de más (SQLite y MySQL); "Ajustar comanda" (RF 7). |
 | `prueba_unidades_recepcion.py` | Recepción solo acepta la unidad base, su múltiplo (kg↔g, L↔ml) o la unidad de compra del catálogo; 2 cja de "Vasos 12 oz" = 100 pza, leche con kg → 400; selector de recepcion.js con las unidades del insumo. |
 | `prueba_unidades_selectores.py` | Unidad base visible en los selectores de insumo de recetas, recepción y mermas. |
+| `prueba_usuarios_admin.py` | Un Administrador no puede desactivarse ni quitarse el rol y nunca quedan 0 Administradores activos (400); `usuarios.js` lo bloquea; flujo del formulario: contraseña con símbolo → mensaje, sin símbolo → guarda. |
 | `prueba_usuarios_correo.py` | Correo de usuario opcional y único si se captura. |
 | `prueba_zona_horaria.py` | Una venta a las 23:30 hora de México cuenta en ese día aunque en UTC ya sea el siguiente. |
 

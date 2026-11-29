@@ -75,6 +75,28 @@ def listar_usuarios(db: Session) -> dict:
     }
 
 
+def _es_admin_activo(usr: Usuario) -> bool:
+    return rol_normalizado(usr.rol) == "Administrador" and (usr.estado or "").strip().lower() == "activo"
+
+
+def _proteger_administradores(db: Session, id_admin: int, usr: Usuario, nuevo_rol: str, nuevo_estado: str) -> None:
+    """
+    RF 1: un Administrador no puede desactivarse ni quitarse el rol a sí mismo, y nunca
+    puede quedar el sistema sin ningún Administrador activo (nadie podría gestionar usuarios).
+    """
+    deja_de_ser_admin_activo = _es_admin_activo(usr) and not (nuevo_rol == "Administrador" and nuevo_estado == "Activo")
+    if usr.id_usuario == id_admin:
+        if nuevo_estado != "Activo":
+            raise DatosInvalidos("No puedes desactivar tu propia cuenta. Pide a otro Administrador que lo haga.")
+        if nuevo_rol != "Administrador":
+            raise DatosInvalidos("No puedes quitarte el rol de Administrador. Pide a otro Administrador que lo haga.")
+    if deja_de_ser_admin_activo:
+        otros = [u for u in db.query(Usuario).filter(Usuario.id_usuario != usr.id_usuario).all() if _es_admin_activo(u)]
+        if not otros:
+            raise DatosInvalidos(f"«{usr.nombre_usuario}» es el único Administrador activo: debe quedar al menos uno. "
+                                 "Crea o activa otro Administrador antes de cambiar esta cuenta.")
+
+
 def crear_usuario(db: Session, id_admin: int, nombre_usuario: str, correo: Optional[str], contrasena: str, rol: str) -> dict:
     try:
         nombre = (nombre_usuario or "").strip()
@@ -127,6 +149,10 @@ def editar_usuario(db: Session, id_admin: int, id_usuario: int, nombre_usuario: 
         if dup_mail:
             raise Conflicto(f"El correo {correo} ya está registrado en otra cuenta.")
 
+        nuevo_rol = _rol_valido(rol)
+        nuevo_estado = "Activo" if estado == "Activo" else "Inactivo"
+        _proteger_administradores(db, id_admin, usr, nuevo_rol, nuevo_estado)
+
         if contrasena:   # vacía = conservar la actual; con espacios no cumple la política
             validar_politica(contrasena)
             usr.contrasena = hashear(contrasena)
@@ -134,8 +160,8 @@ def editar_usuario(db: Session, id_admin: int, id_usuario: int, nombre_usuario: 
         estado_anterior = usr.estado
         usr.nombre_usuario = nombre
         usr.correo = correo
-        usr.rol = _rol_valido(rol)
-        usr.estado = "Activo" if estado == "Activo" else "Inactivo"
+        usr.rol = nuevo_rol
+        usr.estado = nuevo_estado
 
         accion = "USUARIO_DESACTIVADO" if (estado_anterior == "Activo" and usr.estado == "Inactivo") else "USUARIO_EDITADO"
         registrar_bitacora(db, id_admin, accion, f"Usuario #{id_usuario} ({usr.nombre_usuario}) · Rol: {usr.rol} · Estado: {usr.estado}")
