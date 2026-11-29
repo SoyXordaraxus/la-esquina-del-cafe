@@ -102,6 +102,14 @@ try:
 except sqlite3.IntegrityError as e:
     ok("solo lectura" in str(e), f"la bitácora migrada no se puede borrar: {e}")
 
+print("== CP-FUN-18 devoluciones y corte de caja")
+def columnas(tabla):
+    return {fila[1] for fila in consulta(f"PRAGMA table_info({tabla})")}
+ok("cantidad_devuelta" in columnas("detalle_venta") and "total_devuelto" in columnas("venta"),
+   "detalle_venta.cantidad_devuelta y venta.total_devuelto agregadas")
+ok({"fecha_corte", "ventas_efectivo", "cancelaciones_efectivo", "devoluciones_efectivo"} <= columnas("corte_caja"),
+   "corte_caja con fecha y desglose del efectivo")
+
 print("== preparar.py bd (iniciar.bat) sobre una base existente")
 salida = subprocess.run([sys.executable, "preparar.py", "bd"], cwd=BACKEND, capture_output=True, text=True,
                         env={**os.environ, "DATABASE_URL": f"sqlite:///{RUTA_BD}"})
@@ -126,6 +134,13 @@ with TestClient(app) as c:    # con "with" corre el arranque (main.py aplica mig
                                                      "detalles": [{"id_producto": 1, "cantidad": 1}]})
     ok(r.status_code == 201, f"se puede cobrar con los lotes migrados -> {r.status_code}")
     ok(consulta("SELECT cantidad_disponible FROM lote_insumo WHERE id_lote = 1") == [(982,)], "PEPS descuenta 18 g del lote migrado")
+    id_venta = r.json()["id_venta"]
+    id_det = c.get(f"/api/ventas/{id_venta}", headers=A).json()["detalles"][0]["id_detalle"]
+    r = c.post(f"/api/ventas/{id_venta}/devolver", headers=A, json={"motivo": "Devolución del cliente",
+                                                                   "renglones": [{"id_detalle": id_det, "cantidad": 1}]})
+    ok(r.status_code == 200 and r.json()["estado"] == "devuelta", f"devolución sobre la base migrada -> {r.status_code}")
+    r = c.post("/api/ventas/corte/cerrar", headers=A, json={"efectivo_fisico": 0})
+    ok(r.status_code == 200 and r.json()["cerrado"]["diferencia"] == 0, "corte de caja sobre la base migrada")
 
 print()
 print("RESULTADO:", "TODO OK" if not fallas else f"{len(fallas)} FALLA(S)")

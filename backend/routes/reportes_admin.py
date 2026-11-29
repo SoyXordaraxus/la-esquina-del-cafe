@@ -15,6 +15,7 @@ from services.reportes_export import (
     cantidades_por_unidad, dinero, fecha_dmy, generar_csv, generar_pdf, meta_reporte, nombre_archivo, numero,
 )
 from services.sesion import requiere_admin
+from services.venta_service import ESTADOS_ANULADOS, TIPO_DEVOLUCION_A_MERMA, TIPO_ENTRADA_DEVOLUCION, deducciones
 from services import respaldos
 from services.tiempo import NOMBRE_ZONA, ZONA_NEGOCIO, ahora_local, formato_local, hoy_local, rango_utc
 from models import (
@@ -85,11 +86,10 @@ def _construir_datos_reporte(tipo: str, fecha_inicio: date, fecha_fin: date, db:
         for v in ventas:
             dia = formato_local(v.fecha_emision_ticket, "%Y-%m-%d")   # clave ordenable
             d = por_dia.setdefault(dia, {"completadas": 0, "brutas": 0.0, "cancelaciones": 0.0})
-            monto = float(v.total)
-            d["brutas"] += monto
-            if (v.estado or "").lower() == "cancelada":
-                d["cancelaciones"] += monto
-            else:
+            d["brutas"] += float(v.total)
+            # RF 9: se resta lo cancelado y lo devuelto (netas = total - total_devuelto)
+            d["cancelaciones"] += float(deducciones(v))
+            if (v.estado or "").lower() not in ESTADOS_ANULADOS:
                 d["completadas"] += 1
 
         filas = []
@@ -109,7 +109,7 @@ def _construir_datos_reporte(tipo: str, fecha_inicio: date, fecha_fin: date, db:
 
         return {
             "titulo": "Reporte de Ventas Netas",
-            "columnas": ["Fecha", "Ventas completadas", "Ventas brutas", "Cancelaciones", "Ventas netas"],
+            "columnas": ["Fecha", "Ventas completadas", "Ventas brutas", "Cancelaciones y devoluciones", "Ventas netas"],
             "alineacion": ["L", "R", "R", "R", "R"],
             "filas": filas,
             "total": ["TOTAL", str(tot["completadas"]), dinero(tot["brutas"]),
@@ -131,6 +131,18 @@ def _construir_datos_reporte(tipo: str, fecha_inicio: date, fecha_fin: date, db:
             )
             .all()
         )
+        # RF 9: lo devuelto (a su lote o a merma) de ventas del periodo no canceladas se descuenta
+        devueltos = (
+            db.query(MovimientoInventario)
+            .join(Venta, Venta.id_venta == MovimientoInventario.id_venta)
+            .filter(
+                MovimientoInventario.tipo_movimiento.in_((TIPO_ENTRADA_DEVOLUCION, TIPO_DEVOLUCION_A_MERMA)),
+                Venta.fecha_emision_ticket >= inicio_dt,
+                Venta.fecha_emision_ticket < fin_dt,
+                func.lower(Venta.estado) != "cancelada",
+            )
+            .all()
+        )
         insumos = {}
         lotes = {}
         acumulado = {}   # id_insumo -> {"cantidad", "costo", "lotes"}
@@ -142,6 +154,13 @@ def _construir_datos_reporte(tipo: str, fecha_inicio: date, fecha_fin: date, db:
             a["costo"] += float(m.cantidad) * _costo_base_lote(lote, ins)
             if lote is not None and lote.codigo_lote not in a["lotes"]:
                 a["lotes"].append(lote.codigo_lote)
+        for m in devueltos:
+            ins = insumos.setdefault(m.id_insumo, db.get(Insumo, m.id_insumo))
+            lote = lotes.setdefault(m.id_lote, db.get(LoteInsumo, m.id_lote) if m.id_lote else None)
+            a = acumulado.setdefault(m.id_insumo, {"cantidad": 0.0, "costo": 0.0, "lotes": []})
+            a["cantidad"] -= float(m.cantidad)
+            a["costo"] -= float(m.cantidad) * _costo_base_lote(lote, ins)
+        acumulado = {i: a for i, a in acumulado.items() if round(a["cantidad"], 4) != 0}
 
         filas = []
         por_unidad = {}

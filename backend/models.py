@@ -74,7 +74,9 @@ class Venta(Base):
     forma_pago = Column(String(30), nullable=False)
     monto_recibido = Column(DECIMAL(10, 2), nullable=False)
     cambio = Column(DECIMAL(10, 2), nullable=False)
+    # completada | devolucion_parcial | devuelta (todos los renglones devueltos) | cancelada (RF 9)
     estado = Column(String(20), default="completada")
+    total_devuelto = Column(DECIMAL(10, 2), nullable=False, default=0, server_default="0")   # RF 9: devoluciones
     fecha_emision_ticket = Column(TIMESTAMP, server_default=func.now(), default=ahora_utc)
 
 class DetalleVenta(Base):
@@ -85,6 +87,7 @@ class DetalleVenta(Base):
     cantidad = Column(Integer, nullable=False)
     precio_unitario = Column(DECIMAL(10, 2), nullable=False)
     subtotal = Column(DECIMAL(10, 2), nullable=False)
+    cantidad_devuelta = Column(Integer, nullable=False, default=0, server_default="0")   # RF 9: devolución parcial
 
 class DetalleConsumoPeps(Base):
     __tablename__ = "detalle_consumo_peps"
@@ -122,7 +125,11 @@ class Merma(Base):
 class CorteCaja(Base):
     __tablename__ = "corte_caja"
     id_corte = Column(Integer, primary_key=True, autoincrement=True)
-    id_usuario = Column(Integer, ForeignKey("usuario.id_usuario"), nullable=False)
+    id_usuario = Column(Integer, ForeignKey("usuario.id_usuario"), nullable=False)   # responsable del corte
+    fecha_corte = Column(Date, nullable=True)                 # día del negocio que se cierra (uno por día)
+    ventas_efectivo = Column(DECIMAL(10, 2), nullable=True)   # total de las ventas en efectivo del día
+    cancelaciones_efectivo = Column(DECIMAL(10, 2), nullable=True)
+    devoluciones_efectivo = Column(DECIMAL(10, 2), nullable=True)
     efectivo_esperado = Column(DECIMAL(10, 2), nullable=False)
     efectivo_fisico = Column(DECIMAL(10, 2), nullable=False)
     diferencia = Column(DECIMAL(10, 2), nullable=False)

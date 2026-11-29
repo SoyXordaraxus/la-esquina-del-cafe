@@ -7,6 +7,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from models import (
+    CorteCaja,
     DetalleConsumoPeps,
     DetalleVenta,
     Insumo,
@@ -26,10 +27,15 @@ from services.tiempo import ahora_utc, hoy_local, iso_local, rango_utc
 FORMA_EFECTIVO = "Efectivo"
 FORMA_TARJETA = "Tarjeta externa"
 ESTADO_COMPLETADA = "completada"
+ESTADO_DEVOLUCION_PARCIAL = "devolucion_parcial"   # RF 9: se devolvieron algunos productos
+ESTADO_DEVUELTA = "devuelta"                       # RF 9: se devolvieron todos los renglones
 ESTADO_CANCELADA = "cancelada"
+ESTADOS_ANULADOS = (ESTADO_CANCELADA, ESTADO_DEVUELTA)   # ya no admiten devolución ni cancelación
 TIPO_SALIDA_VENTA = "SALIDA_VENTA"
 TIPO_ENTRADA_CANCELACION = "ENTRADA_CANCELACION"
 TIPO_CANCELACION_A_MERMA = "CANCELACION_A_MERMA"
+TIPO_ENTRADA_DEVOLUCION = "ENTRADA_DEVOLUCION"
+TIPO_DEVOLUCION_A_MERMA = "DEVOLUCION_A_MERMA"
 ROL_ADMIN = "Administrador"
 
 # RF 5 / RF 6: estado del lote (services/estados.py)
@@ -345,17 +351,23 @@ def _consumos_de_venta(db: Session, id_venta: int, bloquear: bool = False) -> li
     Fuente: detalle_consumo_peps. Para ventas anteriores a esa tabla se usan los
     movimientos SALIDA_VENTA (costo_aplicado = None).
     """
+    filas = _consumos_por_detalle(db, id_venta)
+    if filas:
+        return [(i, l, c, costo) for _d, i, l, c, costo in filas]
+    return [(m.id_insumo, id_lote, _dec(m.cantidad), None) for m, id_lote in _movimientos_de_venta(db, id_venta)]
+
+
+def _consumos_por_detalle(db: Session, id_venta: int) -> list:
+    """[(id_detalle, id_insumo, id_lote, cantidad_descontada, costo_aplicado)] desde detalle_consumo_peps."""
     filas = db.execute(
-        select(LoteInsumo.id_insumo, DetalleConsumoPeps.id_lote,
+        select(DetalleConsumoPeps.id_detalle_venta, LoteInsumo.id_insumo, DetalleConsumoPeps.id_lote,
                DetalleConsumoPeps.cantidad_descontada, DetalleConsumoPeps.costo_aplicado)
         .join(DetalleVenta, DetalleVenta.id_detalle == DetalleConsumoPeps.id_detalle_venta)
         .join(LoteInsumo, LoteInsumo.id_lote == DetalleConsumoPeps.id_lote)
         .where(DetalleVenta.id_venta == id_venta)
         .order_by(DetalleConsumoPeps.id_consumo)
     ).all()
-    if filas:
-        return [(i, l, _dec(c), _dec(costo)) for i, l, c, costo in filas]
-    return [(m.id_insumo, id_lote, _dec(m.cantidad), None) for m, id_lote in _movimientos_de_venta(db, id_venta)]
+    return [(d, i, l, _dec(c), _dec(costo)) for d, i, l, c, costo in filas]
 
 
 def _movimientos_de_venta(db: Session, id_venta: int) -> list:
@@ -376,14 +388,28 @@ def _movimientos_de_venta(db: Session, id_venta: int) -> list:
     return resultado
 
 
+def total_neto(venta: Venta) -> Decimal:
+    """Ventas netas de un ticket (RF 9): 0 si se canceló; si no, total - total_devuelto."""
+    if (venta.estado or "").lower() == ESTADO_CANCELADA:
+        return Decimal("0.00")
+    return _dinero(_dec(venta.total) - _dec(venta.total_devuelto or 0))
+
+
+def deducciones(venta: Venta) -> Decimal:
+    """Lo que se restó del ticket por cancelación o devoluciones (total - neto)."""
+    return _dinero(_dec(venta.total) - total_neto(venta))
+
+
 def _venta_a_dict(db: Session, venta: Venta, con_insumos: bool) -> dict:
     detalles = []
-    for d in db.scalars(select(DetalleVenta).where(DetalleVenta.id_venta == venta.id_venta)):
+    for d in db.scalars(select(DetalleVenta).where(DetalleVenta.id_venta == venta.id_venta).order_by(DetalleVenta.id_detalle)):
         producto = db.get(Producto, d.id_producto)
         detalles.append({
+            "id_detalle": d.id_detalle,
             "id_producto": d.id_producto,
             "nombre": producto.nombre if producto else f"Producto #{d.id_producto}",
             "cantidad": d.cantidad,
+            "cantidad_devuelta": d.cantidad_devuelta or 0,
             "precio_unitario": float(d.precio_unitario),   # precio del día de la venta
             "subtotal": float(d.subtotal),
         })
@@ -394,6 +420,8 @@ def _venta_a_dict(db: Session, venta: Venta, con_insumos: bool) -> dict:
         "usuario": usuario.nombre_usuario if usuario else str(venta.id_usuario),
         "forma_pago": venta.forma_pago,
         "total": float(venta.total),
+        "total_devuelto": float(venta.total_devuelto or 0),
+        "total_neto": float(total_neto(venta)),
         "monto_recibido": float(venta.monto_recibido),
         "cambio": float(venta.cambio),
         "estado": venta.estado,
@@ -424,13 +452,35 @@ def _venta_a_dict(db: Session, venta: Venta, con_insumos: bool) -> dict:
     return datos
 
 
-def listar_ventas(db: Session, fecha: date = None, limite: int = 100) -> list:
-    consulta = select(Venta).order_by(Venta.id_venta.desc()).limit(limite)
+def _consulta_ventas(fecha: date = None):
+    consulta = select(Venta)
     if fecha is not None:
         # 'fecha' es un día de calendario del negocio; se compara su rango en UTC
         inicio, fin = rango_utc(fecha)
         consulta = consulta.where(Venta.fecha_emision_ticket >= inicio, Venta.fecha_emision_ticket < fin)
+    return consulta
+
+
+def listar_ventas(db: Session, fecha: date = None, limite: int = 100) -> list:
+    consulta = _consulta_ventas(fecha).order_by(Venta.id_venta.desc()).limit(limite)
     return [_venta_a_dict(db, v, con_insumos=False) for v in db.scalars(consulta)]
+
+
+def resumen_ventas(db: Session, fecha: date = None, limite: int = 100) -> dict:
+    """
+    Tarjetas del historial (mismas ventas que listar_ventas): brutas, cancelaciones y
+    devoluciones, y netas = brutas - cancelaciones - devoluciones (RF 9).
+    """
+    ventas = db.scalars(_consulta_ventas(fecha).order_by(Venta.id_venta.desc()).limit(limite)).all()
+    brutas = sum((_dec(v.total) for v in ventas), Decimal("0"))
+    menos = sum((deducciones(v) for v in ventas), Decimal("0"))
+    return {
+        "fecha": str(fecha) if fecha else None,
+        "tickets": len(ventas),
+        "brutas": float(_dinero(brutas)),
+        "cancelaciones_devoluciones": float(_dinero(menos)),
+        "netas": float(_dinero(brutas - menos)),
+    }
 
 
 def obtener_venta(db: Session, id_venta: int) -> dict:
@@ -441,13 +491,98 @@ def obtener_venta(db: Session, id_venta: int) -> dict:
 
 
 # =====================================================================
-# RF 9 — Cancelación / devolución (solo Administrador)
+# RF 9 — Cancelación y devolución de productos (solo Administrador)
 # =====================================================================
+def _validar_admin(db: Session, id_usuario: int, accion: str) -> None:
+    usuario = db.get(Usuario, id_usuario)
+    if (
+        usuario is None
+        or (usuario.rol or "").strip().lower() != ROL_ADMIN.lower()
+        or (usuario.estado or "Activo").strip().lower() != "activo"
+    ):
+        raise NoAutorizado(f"Solo un Administrador puede {accion}.")
+
+
+def _restituir(db: Session, venta: Venta, id_usuario: int, partes: list, hoy: date, ahora,
+               tipo_entrada: str, tipo_merma: str, etiqueta: str) -> tuple:
+    """
+    Lógica común de cancelar_venta y devolver_productos.
+    partes = [(id_insumo, id_lote, cantidad, costo_aplicado | None)].
+    Cada cantidad regresa a su MISMO lote si sigue vigente; si el lote ya caducó, se
+    registra como merma automática con motivo "Caducidad". Registra los movimientos.
+    No hace commit: lo hace quien llama, dentro de su transacción (RF 19).
+    """
+    restituidos, a_merma = [], []
+    for id_insumo, id_lote, cantidad, costo_aplicado in partes:
+        if cantidad <= 0:
+            continue
+        lote = db.get(LoteInsumo, id_lote, with_for_update=True)
+        caducado = lote is None or _lote_caducado(lote, hoy)
+        codigo = lote.codigo_lote if lote is not None else f"#{id_lote}"
+
+        if not caducado:
+            # Regresa exactamente lo que salió de este lote y lo reactiva
+            lote.cantidad_disponible = _dec(lote.cantidad_disponible) + cantidad
+            lote.estado = LOTE_VIGENTE
+            db.add(MovimientoInventario(
+                id_insumo=id_insumo,
+                id_lote=id_lote,
+                id_venta=venta.id_venta,
+                id_usuario=id_usuario,
+                tipo_movimiento=tipo_entrada,
+                cantidad=cantidad,
+                motivo=f"{etiqueta} venta #{venta.id_venta} (Lote {codigo})",
+                fecha_movimiento=ahora,
+            ))
+            restituidos.append({"id_lote": id_lote, "codigo_lote": codigo, "id_insumo": id_insumo, "cantidad": float(cantidad)})
+        else:
+            # El lote ya caducó: la cantidad devuelta se pierde como merma
+            if costo_aplicado is not None:
+                costo_perdida = _dinero(costo_aplicado)
+            elif lote is not None:
+                costo_perdida = _dinero(cantidad * _costo_base(lote, db.get(Insumo, id_insumo)))
+            else:
+                costo_perdida = Decimal("0.00")
+            if lote is not None and _dec(lote.cantidad_disponible) > 0:
+                lote.estado = LOTE_CADUCADO
+            db.add(Merma(
+                id_insumo=id_insumo,
+                id_lote=id_lote if lote is not None else None,
+                id_usuario=id_usuario,
+                autorizado_por=id_usuario,
+                cantidad=cantidad,
+                costo_perdida=costo_perdida,
+                motivo=MOTIVO_MERMA_CADUCIDAD,
+                notas=f"{etiqueta} venta #{venta.id_venta}: lote {codigo} caducado",
+                fecha=ahora,
+            ))
+            db.add(MovimientoInventario(
+                id_insumo=id_insumo,
+                id_lote=id_lote if lote is not None else None,
+                id_venta=venta.id_venta,
+                id_usuario=id_usuario,
+                tipo_movimiento=tipo_merma,
+                cantidad=cantidad,
+                motivo=f"{etiqueta} venta #{venta.id_venta} (Lote {codigo} caducado)",
+                fecha_movimiento=ahora,
+            ))
+            a_merma.append({"id_lote": id_lote, "codigo_lote": codigo, "id_insumo": id_insumo, "cantidad": float(cantidad),
+                            "costo_perdida": float(costo_perdida)})
+    return restituidos, a_merma
+
+
+def _proporcion(valor: Decimal, antes: int, despues: int, total: int) -> Decimal:
+    """Parte de 'valor' que corresponde a las unidades (antes, despues] de un renglón de 'total' unidades.
+    Acumulada sin redondeos sueltos: al devolver todo se restituye exactamente lo descontado."""
+    acumulado = lambda n: (valor * n / total).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)  # noqa: E731
+    return acumulado(despues) - acumulado(antes)
+
+
 def cancelar_venta(db: Session, id_venta: int, id_usuario: int, motivo: str) -> dict:
     """
     No borra la venta: cambia su estado a 'cancelada'.
-    Regresa cada insumo al MISMO lote del que salió si el lote sigue vigente;
-    si el lote ya caducó, esa cantidad se registra como merma.
+    Regresa a su lote lo que aún no se había devuelto (si hubo devoluciones parciales,
+    solo las unidades restantes); si el lote ya caducó, esa cantidad se registra como merma.
     Todo en una sola transacción (RF 19).
     """
     if motivo not in MOTIVOS_CANCELACION:
@@ -455,75 +590,30 @@ def cancelar_venta(db: Session, id_venta: int, id_usuario: int, motivo: str) -> 
 
     hoy = hoy_local()
     try:
-        usuario = db.get(Usuario, id_usuario)
-        if (
-            usuario is None
-            or (usuario.rol or "").strip().lower() != ROL_ADMIN.lower()
-            or (usuario.estado or "Activo").strip().lower() != "activo"
-        ):
-            raise NoAutorizado("Solo un Administrador puede cancelar ventas.")
+        _validar_admin(db, id_usuario, "cancelar ventas")
 
         venta = db.get(Venta, id_venta, with_for_update=True)
         if venta is None:
             raise NoEncontrado(f"La venta #{id_venta} no existe.")
         if (venta.estado or "").lower() == ESTADO_CANCELADA:
             raise VentaYaCancelada(f"La venta #{id_venta} ya estaba cancelada.")
+        if (venta.estado or "").lower() == ESTADO_DEVUELTA:
+            raise VentaYaCancelada(f"La venta #{id_venta} ya se devolvió por completo.")
 
-        ahora = ahora_utc()
-        restituidos, a_merma = [], []
+        detalles = {d.id_detalle: d for d in db.scalars(select(DetalleVenta).where(DetalleVenta.id_venta == id_venta))}
+        por_detalle = _consumos_por_detalle(db, id_venta)
+        if por_detalle:
+            partes = []
+            for id_detalle, id_insumo, id_lote, cantidad, costo in por_detalle:
+                d = detalles[id_detalle]
+                devueltas = d.cantidad_devuelta or 0
+                partes.append((id_insumo, id_lote, _proporcion(cantidad, devueltas, d.cantidad, d.cantidad),
+                               _proporcion(costo, devueltas, d.cantidad, d.cantidad)))
+        else:
+            partes = _consumos_de_venta(db, id_venta)   # ventas antiguas (sin devoluciones posibles)
 
-        for id_insumo, id_lote, cantidad, costo_aplicado in _consumos_de_venta(db, id_venta):
-            lote = db.get(LoteInsumo, id_lote, with_for_update=True)
-            caducado = lote is None or _lote_caducado(lote, hoy)
-
-            if not caducado:
-                # Regresa exactamente lo que salió de este lote y lo reactiva
-                lote.cantidad_disponible = _dec(lote.cantidad_disponible) + cantidad
-                lote.estado = LOTE_VIGENTE
-                db.add(MovimientoInventario(
-                    id_insumo=id_insumo,
-                    id_lote=id_lote,
-                    id_venta=id_venta,
-                    id_usuario=id_usuario,
-                    tipo_movimiento=TIPO_ENTRADA_CANCELACION,
-                    cantidad=cantidad,
-                    motivo=f"Cancelación venta #{id_venta} (Lote #{id_lote}) - {motivo}",
-                    fecha_movimiento=ahora,
-                ))
-                restituidos.append({"id_lote": id_lote, "id_insumo": id_insumo, "cantidad": float(cantidad)})
-            else:
-                # El lote ya caducó: la cantidad devuelta se pierde como merma
-                if costo_aplicado is not None:
-                    costo_perdida = _dinero(costo_aplicado)
-                elif lote is not None:
-                    costo_perdida = _dinero(cantidad * _costo_base(lote, db.get(Insumo, id_insumo)))
-                else:
-                    costo_perdida = Decimal("0.00")
-                if lote is not None and _dec(lote.cantidad_disponible) > 0:
-                    lote.estado = LOTE_CADUCADO
-                db.add(Merma(
-                    id_insumo=id_insumo,
-                    id_lote=id_lote if lote is not None else None,
-                    id_usuario=id_usuario,
-                    autorizado_por=id_usuario,
-                    cantidad=cantidad,
-                    costo_perdida=costo_perdida,
-                    motivo=MOTIVO_MERMA_CADUCIDAD,
-                    notas=f"Cancelación venta #{id_venta} ({motivo}): lote #{id_lote} caducado",
-                    fecha=ahora,
-                ))
-                db.add(MovimientoInventario(
-                    id_insumo=id_insumo,
-                    id_lote=id_lote if lote is not None else None,
-                    id_venta=id_venta,
-                    id_usuario=id_usuario,
-                    tipo_movimiento=TIPO_CANCELACION_A_MERMA,
-                    cantidad=cantidad,
-                    motivo=f"Cancelación venta #{id_venta} (Lote #{id_lote} caducado) - {motivo}",
-                    fecha_movimiento=ahora,
-                ))
-                a_merma.append({"id_lote": id_lote, "id_insumo": id_insumo, "cantidad": float(cantidad),
-                                "costo_perdida": float(costo_perdida)})
+        restituidos, a_merma = _restituir(db, venta, id_usuario, partes, hoy, ahora_utc(),
+                                          TIPO_ENTRADA_CANCELACION, TIPO_CANCELACION_A_MERMA, f"Cancelación ({motivo})")
 
         venta.estado = ESTADO_CANCELADA
         registrar_bitacora(
@@ -540,6 +630,175 @@ def cancelar_venta(db: Session, id_venta: int, id_usuario: int, motivo: str) -> 
             "restituidos": restituidos,
             "enviados_a_merma": a_merma,
         }
+    except Exception:
+        db.rollback()
+        raise
+
+
+def devolver_productos(db: Session, id_venta: int, id_usuario: int, motivo: str, renglones: list) -> dict:
+    """
+    RF 9: devuelve productos específicos de una venta finalizada (solo Administrador).
+    renglones = [{"id_detalle": int, "cantidad": int}]. Por cada unidad devuelta regresa a
+    los lotes de origen la parte proporcional de detalle_consumo_peps; si el lote caducó,
+    va a merma. La venta no se elimina: queda 'devolucion_parcial' o, si ya se devolvió
+    todo, 'devuelta'. Todo en una sola transacción con la venta bloqueada (RF 19).
+    """
+    if motivo not in MOTIVOS_CANCELACION:
+        raise DatosInvalidos("Motivo de devolución no válido.")
+    pedido = defaultdict(int)
+    for r in renglones or []:
+        cantidad = int(r["cantidad"])
+        if cantidad <= 0:
+            raise DatosInvalidos("Las cantidades a devolver deben ser mayores a cero.")
+        pedido[int(r["id_detalle"])] += cantidad
+    if not pedido:
+        raise DatosInvalidos("Elige al menos un producto para devolver.")
+
+    hoy = hoy_local()
+    try:
+        _validar_admin(db, id_usuario, "devolver productos")
+
+        venta = db.get(Venta, id_venta, with_for_update=True)
+        if venta is None:
+            raise NoEncontrado(f"La venta #{id_venta} no existe.")
+        if (venta.estado or "").lower() == ESTADO_CANCELADA:
+            raise VentaYaCancelada(f"La venta #{id_venta} está cancelada; no admite devoluciones.")
+        if (venta.estado or "").lower() == ESTADO_DEVUELTA:
+            raise VentaYaCancelada(f"La venta #{id_venta} ya se devolvió por completo.")
+
+        detalles = {d.id_detalle: d for d in db.scalars(
+            select(DetalleVenta).where(DetalleVenta.id_venta == id_venta).with_for_update())}
+        consumos = defaultdict(list)
+        for id_detalle, id_insumo, id_lote, cantidad, costo in _consumos_por_detalle(db, id_venta):
+            consumos[id_detalle].append((id_insumo, id_lote, cantidad, costo))
+        if not consumos:
+            raise DatosInvalidos("Esta venta es anterior al registro de consumo por lote; usa «Cancelar venta».")
+
+        partes, devueltos, monto = [], [], Decimal("0.00")
+        for id_detalle, unidades in pedido.items():
+            d = detalles.get(id_detalle)
+            if d is None:
+                raise DatosInvalidos("Uno de los productos elegidos no pertenece a esta venta.")
+            producto = db.get(Producto, d.id_producto)
+            nombre = producto.nombre if producto else f"Producto #{d.id_producto}"
+            antes = d.cantidad_devuelta or 0
+            restantes = d.cantidad - antes
+            if unidades > restantes:
+                raise DatosInvalidos(
+                    f"De «{nombre}» solo quedan {restantes} por devolver (se vendieron {d.cantidad})."
+                )
+            despues = antes + unidades
+            for id_insumo, id_lote, cantidad, costo in consumos[id_detalle]:
+                partes.append((id_insumo, id_lote, _proporcion(cantidad, antes, despues, d.cantidad),
+                               _proporcion(costo, antes, despues, d.cantidad)))
+            d.cantidad_devuelta = despues
+            importe = _dinero(_dec(d.precio_unitario) * unidades)
+            monto += importe
+            devueltos.append({"id_detalle": id_detalle, "producto": nombre, "cantidad": unidades, "importe": float(importe)})
+
+        restituidos, a_merma = _restituir(db, venta, id_usuario, partes, hoy, ahora_utc(),
+                                          TIPO_ENTRADA_DEVOLUCION, TIPO_DEVOLUCION_A_MERMA, f"Devolución ({motivo})")
+
+        venta.total_devuelto = _dinero(_dec(venta.total_devuelto or 0) + monto)
+        todo = all((d.cantidad_devuelta or 0) >= d.cantidad for d in detalles.values())
+        venta.estado = ESTADO_DEVUELTA if todo else ESTADO_DEVOLUCION_PARCIAL
+        registrar_bitacora(
+            db, id_usuario, "VENTA_DEVOLUCION",
+            f"Venta #{id_venta} · Devuelto ${monto:.2f} ("
+            + ", ".join(f"{x['cantidad']} {x['producto']}" for x in devueltos)
+            + f") · Motivo: {motivo} · {len(restituidos)} lote(s) restituido(s), {len(a_merma)} a merma",
+        )
+        db.commit()
+
+        resultado = obtener_venta(db, id_venta)
+        resultado.update({
+            "motivo": motivo,
+            "devueltos": devueltos,
+            "monto_devuelto": float(monto),
+            "restituidos": restituidos,
+            "enviados_a_merma": a_merma,
+        })
+        return resultado
+    except Exception:
+        db.rollback()
+        raise
+
+
+# =====================================================================
+# Corte de caja (efectivo del día)
+# =====================================================================
+class CorteYaCerrado(ErrorVenta):
+    """El corte de ese día ya se cerró."""
+
+
+def calcular_corte(db: Session, fecha: date) -> dict:
+    """
+    Efectivo esperado del día (fecha del negocio, por fecha de la venta):
+      ventas en efectivo - cancelaciones en efectivo - devoluciones en efectivo.
+    """
+    ventas = db.scalars(_consulta_ventas(fecha).where(Venta.forma_pago == FORMA_EFECTIVO)).all()
+    brutas = sum((_dec(v.total) for v in ventas), Decimal("0"))
+    canceladas = sum((_dec(v.total) - _dec(v.total_devuelto or 0) for v in ventas
+                      if (v.estado or "").lower() == ESTADO_CANCELADA), Decimal("0"))
+    devoluciones = sum((_dec(v.total_devuelto or 0) for v in ventas), Decimal("0"))
+    otras = db.scalars(_consulta_ventas(fecha).where(Venta.forma_pago != FORMA_EFECTIVO)).all()
+    cierre = db.scalars(select(CorteCaja).where(CorteCaja.fecha_corte == fecha).order_by(CorteCaja.id_corte.desc())).first()
+    datos = {
+        "fecha": str(fecha),
+        "tickets_efectivo": len(ventas),
+        "ventas_efectivo": float(_dinero(brutas)),
+        "cancelaciones_efectivo": float(_dinero(canceladas)),
+        "devoluciones_efectivo": float(_dinero(devoluciones)),
+        "efectivo_esperado": float(_dinero(brutas - canceladas - devoluciones)),
+        "ventas_tarjeta_netas": float(_dinero(sum((total_neto(v) for v in otras), Decimal("0")))),
+        "cerrado": None,
+    }
+    if cierre is not None:
+        responsable = db.get(Usuario, cierre.id_usuario)
+        datos["cerrado"] = {
+            "id_corte": cierre.id_corte,
+            "efectivo_esperado": float(cierre.efectivo_esperado),
+            "efectivo_fisico": float(cierre.efectivo_fisico),
+            "diferencia": float(cierre.diferencia),
+            "responsable": responsable.nombre_usuario if responsable else str(cierre.id_usuario),
+            "fecha_cierre": iso_local(cierre.fecha_cierre),
+        }
+    return datos
+
+
+def cerrar_corte(db: Session, fecha: date, id_usuario: int, efectivo_fisico) -> dict:
+    """Guarda el corte del día con el efectivo contado y la diferencia; uno por día. Bitácora incluida."""
+    if fecha > hoy_local():
+        raise DatosInvalidos("No se puede cerrar el corte de un día que aún no llega.")
+    fisico = _dinero(efectivo_fisico)
+    if fisico < 0:
+        raise DatosInvalidos("El efectivo contado no puede ser negativo.")
+    try:
+        datos = calcular_corte(db, fecha)
+        if datos["cerrado"] is not None:
+            raise CorteYaCerrado(f"El corte del {fecha:%d/%m/%Y} ya se cerró.")
+        esperado = _dinero(datos["efectivo_esperado"])
+        diferencia = fisico - esperado
+        ahora = ahora_utc()
+        db.add(CorteCaja(
+            id_usuario=id_usuario,
+            fecha_corte=fecha,
+            ventas_efectivo=_dinero(datos["ventas_efectivo"]),
+            cancelaciones_efectivo=_dinero(datos["cancelaciones_efectivo"]),
+            devoluciones_efectivo=_dinero(datos["devoluciones_efectivo"]),
+            efectivo_esperado=esperado,
+            efectivo_fisico=fisico,
+            diferencia=diferencia,
+            estado="cerrado",
+            fecha_inicio=rango_utc(fecha)[0],
+            fecha_cierre=ahora,
+        ))
+        registrar_bitacora(
+            db, id_usuario, "CORTE_CAJA",
+            f"Corte del {fecha:%d/%m/%Y} · Esperado ${esperado:.2f} · Contado ${fisico:.2f} · Diferencia ${diferencia:.2f}",
+        )
+        db.commit()
+        return calcular_corte(db, fecha)
     except Exception:
         db.rollback()
         raise

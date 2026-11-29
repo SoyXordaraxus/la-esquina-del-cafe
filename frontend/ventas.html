@@ -15,6 +15,20 @@
     .fila-cancelada td.total { text-decoration: line-through; }
     .vacio { text-align: center; color: var(--texto-suave); padding: 24px; }
     .detalle-lista { margin: 8px 0 14px 18px; }
+    .tarjetas-resumen { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-bottom: 16px; }
+    .tarjeta-resumen { background: #fff; border: 1px solid var(--borde); border-radius: var(--radio); padding: 14px 18px; }
+    .tarjeta-resumen small { color: var(--texto-suave); display: block; }
+    .tarjeta-resumen strong { font-size: 1.6rem; color: var(--cafe-oscuro); }
+    .tarjeta-resumen.netas strong { color: var(--verde, #2E7D32); }
+    .tarjeta-resumen.deducciones strong { color: var(--rojo, #C62828); }
+    .neto-sub { display: block; font-size: 0.78rem; color: var(--texto-suave); }
+    .renglon-devolucion { display: grid; grid-template-columns: auto 1fr 90px; gap: 10px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--borde); }
+    .renglon-devolucion input[type=number] { width: 90px; }
+    .corte-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin: 10px 0 14px; }
+    .corte-grid div { background: var(--panel, #f7f2ec); border-radius: 8px; padding: 10px 12px; }
+    .corte-grid small { display: block; color: var(--texto-suave); }
+    .corte-cierre { display: flex; gap: 12px; align-items: end; flex-wrap: wrap; }
+    .corte-cierre .campo { margin-bottom: 0; }
   </style>
 </head>
 <body>
@@ -27,7 +41,7 @@
     <main class="contenido">
       <section class="pantalla">
         <h1>Historial de ventas</h1>
-        <p class="subtitulo">Consulta de ventas por día. El Administrador puede cancelar una venta y el inventario se restituye automáticamente.</p>
+        <p class="subtitulo">Consulta de ventas por día. El Administrador puede cancelar una venta o devolver productos específicos; el inventario se restituye automáticamente.</p>
 
         <div class="alerta-error" id="error-ventas" style="display:none;"></div>
 
@@ -38,6 +52,13 @@
           </div>
           <button type="button" class="btn btn-secundario" id="btn-hoy">Hoy</button>
           <button type="button" class="btn btn-secundario" id="btn-todas">Últimas 100</button>
+        </div>
+
+        <!-- Tarjetas resumen (calculadas en el backend): netas = brutas - cancelaciones y devoluciones -->
+        <div class="tarjetas-resumen">
+          <div class="tarjeta-resumen"><small>Ventas brutas</small><strong id="tarjeta-brutas">$0.00</strong><small id="tarjeta-tickets"></small></div>
+          <div class="tarjeta-resumen deducciones"><small>Cancelaciones y devoluciones</small><strong id="tarjeta-deducciones">$0.00</strong></div>
+          <div class="tarjeta-resumen netas"><small>Ventas netas</small><strong id="tarjeta-netas">$0.00</strong></div>
         </div>
 
         <div class="card">
@@ -58,6 +79,27 @@
             </tbody>
           </table>
         </div>
+
+        <!-- Corte de caja del día (efectivo esperado vs. contado) -->
+        <div class="card" id="card-corte">
+          <h2 style="margin-top:0; font-size:1.1rem;">Corte de caja <span id="corte-fecha" style="font-weight:400; color:var(--texto-suave);"></span></h2>
+          <div class="corte-grid">
+            <div><small>Ventas en efectivo</small><strong id="corte-ventas">$0.00</strong></div>
+            <div><small>Cancelaciones en efectivo</small><strong id="corte-cancelaciones">$0.00</strong></div>
+            <div><small>Devoluciones en efectivo</small><strong id="corte-devoluciones">$0.00</strong></div>
+            <div><small>Efectivo esperado</small><strong id="corte-esperado">$0.00</strong></div>
+            <div><small>Ventas con tarjeta (netas)</small><strong id="corte-tarjeta">$0.00</strong></div>
+          </div>
+          <div id="corte-cerrado" style="display:none;"></div>
+          <div class="corte-cierre" id="corte-form">
+            <div class="campo">
+              <label for="corte-fisico">Efectivo contado en caja ($ MXN)</label>
+              <input type="number" id="corte-fisico" min="0" step="0.50" placeholder="0.00">
+            </div>
+            <button type="button" class="btn btn-primario" id="btn-cerrar-corte">Cerrar corte</button>
+          </div>
+          <div class="alerta-error" id="error-corte" style="display:none; margin-top:10px;"></div>
+        </div>
       </section>
     </main>
   </div>
@@ -68,6 +110,7 @@
       <h2 id="detalle-titulo">Venta</h2>
       <div id="detalle-cuerpo"></div>
       <div class="modal-acciones">
+        <button type="button" class="btn btn-secundario" id="btn-detalle-devolver" style="display:none;">Devolver productos</button>
         <button type="button" class="btn btn-primario" onclick="cerrarModal('modal-detalle-venta')">Cerrar</button>
       </div>
     </div>
@@ -86,6 +129,24 @@
       <div class="modal-acciones">
         <button type="button" class="btn btn-secundario" onclick="cerrarModal('modal-cancelar-venta')">Regresar</button>
         <button type="button" class="btn btn-peligro" id="btn-continuar-cancelacion">Continuar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: devolver productos específicos (RF 9; confirmación Sí/No de RF 14 al continuar) -->
+  <div class="modal-fondo" id="modal-devolver" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="devolver-titulo">
+    <div class="modal" style="max-width: 520px;">
+      <h2 id="devolver-titulo">Devolver productos</h2>
+      <p id="devolver-resumen"></p>
+      <div id="devolver-renglones"></div>
+      <div class="campo" style="margin-top:12px;">
+        <label for="motivo-devolucion">Motivo</label>
+        <select id="motivo-devolucion"></select>
+      </div>
+      <div class="alerta-error" id="error-devolucion" style="display:none;"></div>
+      <div class="modal-acciones">
+        <button type="button" class="btn btn-secundario" onclick="cerrarModal('modal-devolver')">Regresar</button>
+        <button type="button" class="btn btn-peligro" id="btn-continuar-devolucion">Continuar</button>
       </div>
     </div>
   </div>

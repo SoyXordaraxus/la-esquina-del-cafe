@@ -130,6 +130,20 @@ def _paso_codigo_lote(conn: Connection, ctx: Contexto) -> None:
         ctx.aplicados.append("lote_insumo: índice único (id_insumo, codigo_lote)")
 
 
+def _paso_devoluciones_y_corte(conn: Connection, ctx: Contexto) -> None:
+    """CP-FUN-18 (RF 9): columnas de devolución parcial y datos del corte de caja."""
+    columnas = [
+        ("detalle_venta", "cantidad_devuelta", {"mysql": "INT NOT NULL DEFAULT 0", "sqlite": "INTEGER NOT NULL DEFAULT 0"}),
+        ("venta", "total_devuelto", {"mysql": "DECIMAL(10,2) NOT NULL DEFAULT 0", "sqlite": "DECIMAL(10,2) NOT NULL DEFAULT 0"}),
+        ("corte_caja", "fecha_corte", {"mysql": "DATE NULL", "sqlite": "DATE"}),
+        ("corte_caja", "ventas_efectivo", {"mysql": "DECIMAL(10,2) NULL", "sqlite": "DECIMAL(10,2)"}),
+        ("corte_caja", "cancelaciones_efectivo", {"mysql": "DECIMAL(10,2) NULL", "sqlite": "DECIMAL(10,2)"}),
+        ("corte_caja", "devoluciones_efectivo", {"mysql": "DECIMAL(10,2) NULL", "sqlite": "DECIMAL(10,2)"}),
+    ]
+    for tabla, columna, ddl in columnas:
+        _agregar_columna(conn, ctx, tabla, columna, ddl)
+
+
 MENSAJE_BITACORA = "La bitácora es de solo lectura"
 TRIGGERS_BITACORA = {
     "trg_bitacora_no_update": "UPDATE",
@@ -172,6 +186,7 @@ PASOS: List[Callable[[Connection, Contexto], None]] = [
     _paso_estados_lote,
     _paso_codigo_lote,
     _paso_triggers_bitacora,
+    _paso_devoluciones_y_corte,
 ]
 
 

@@ -140,6 +140,22 @@ ok(r.status_code == 200, f"cancelar la venta de 3 Panqués -> {r.status_code}")
 tras_cancel = coinciden("tras la cancelación")
 ok(tras_cancel["Huevo"] == inicial["Huevo"] and tras_cancel["Azúcar"] == inicial["Azúcar"], "huevo y azúcar regresan a su saldo inicial")
 
+print("== Devolución parcial (RF 9)")
+r = c.post("/api/ventas/cobrar", headers=K, json={"forma_pago": "Efectivo", "monto_recibido": 70,
+                                                 "detalles": [{"id_producto": ID_PANQUE, "cantidad": 2}]})
+ID_VENTA2 = r.json()["id_venta"]
+tras_venta2 = coinciden("tras vender 2 Panqués")
+id_det = c.get(f"/api/ventas/{ID_VENTA2}", headers=A).json()["detalles"][0]["id_detalle"]
+r = c.post(f"/api/ventas/{ID_VENTA2}/devolver", headers=A,
+           json={"motivo": "Devolución del cliente", "renglones": [{"id_detalle": id_det, "cantidad": 1}]})
+ok(r.status_code == 200, f"devolver 1 de los 2 Panqués -> {r.status_code}")
+tras_devolucion = coinciden("tras la devolución")
+dif = {n: round(tras_devolucion[n] - tras_venta2[n], 2) for n in PANQUE}
+ok(dif == {"Harina de trigo": 50, "Mantequilla": 20, "Azúcar": 25, "Huevo": 0.5},
+   f"regresan los insumos de 1 Panqué en todas las vistas -> {dif}")
+r = c.post(f"/api/ventas/{ID_VENTA2}/cancelar", headers=A, json={"motivo": "Error de captura"})
+tras_cancel = coinciden("tras cancelar el resto")
+
 print("== Lotes con estado inconsistente (antes: el semáforo los contaba y Caja no)")
 with SessionLocal() as db:
     hoy = hoy_local()

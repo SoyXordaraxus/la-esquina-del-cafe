@@ -14,6 +14,7 @@ from services.sesion import crear_token, requiere_admin, rol_normalizado
 from services.estados import LOTE_CADUCADO
 from services.inventario_service import codigo_insumo, estado_lote, existencias_vigentes, lotes_vigentes
 from services.tiempo import NOMBRE_ZONA, hoy_local, rango_utc
+from services.venta_service import total_neto
 
 router = APIRouter(prefix="/api", tags=["Auth y Tableros"])
 
@@ -138,10 +139,10 @@ def obtener_resumen_dia(db: Session = Depends(get_db)):
     ventas_hoy = db.query(Venta).filter(
         Venta.fecha_emision_ticket >= inicio_dia,
         Venta.fecha_emision_ticket < fin_dia,
-        func.lower(Venta.estado) == "completada"
+        func.lower(Venta.estado).in_(("completada", "devolucion_parcial"))
     ).all()
 
-    ventas_dia = sum(float(v.total) for v in ventas_hoy)
+    ventas_dia = sum(float(total_neto(v)) for v in ventas_hoy)   # RF 9: netas de devoluciones
     tickets_dia = len(ventas_hoy)
 
     inicio_mes, fin_mes = rango_utc(hoy.replace(day=1), hoy)

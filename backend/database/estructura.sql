@@ -73,7 +73,8 @@ CREATE TABLE venta (
     forma_pago VARCHAR(30) NOT NULL,
     monto_recibido DECIMAL(10,2) NOT NULL,
     cambio DECIMAL(10,2) NOT NULL,
-    estado VARCHAR(20) DEFAULT 'completada',
+    estado VARCHAR(20) DEFAULT 'completada',     -- completada | devolucion_parcial | devuelta | cancelada (RF 9)
+    total_devuelto DECIMAL(10,2) NOT NULL DEFAULT 0,   -- RF 9: suma de devoluciones parciales
     fecha_emision_ticket TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT fk_venta_usuario FOREIGN KEY (id_usuario) REFERENCES usuario(id_usuario)
 ) ENGINE=InnoDB;
@@ -85,6 +86,7 @@ CREATE TABLE detalle_venta (
     cantidad INT NOT NULL,
     precio_unitario DECIMAL(10,2) NOT NULL,
     subtotal DECIMAL(10,2) NOT NULL,
+    cantidad_devuelta INT NOT NULL DEFAULT 0,     -- RF 9: unidades devueltas de este renglón
     CONSTRAINT fk_detalle_venta FOREIGN KEY (id_venta) REFERENCES venta(id_venta) ON DELETE CASCADE,
     CONSTRAINT fk_detalle_producto FOREIGN KEY (id_producto) REFERENCES producto(id_producto)
 ) ENGINE=InnoDB;
@@ -134,7 +136,11 @@ CREATE TABLE merma (
 
 CREATE TABLE corte_caja (
     id_corte INT AUTO_INCREMENT PRIMARY KEY,
-    id_usuario INT NOT NULL,
+    id_usuario INT NOT NULL,                      -- responsable del corte
+    fecha_corte DATE NULL,                        -- día del negocio que se cierra (uno por día)
+    ventas_efectivo DECIMAL(10,2) NULL,
+    cancelaciones_efectivo DECIMAL(10,2) NULL,
+    devoluciones_efectivo DECIMAL(10,2) NULL,
     efectivo_esperado DECIMAL(10,2) NOT NULL,
     efectivo_fisico DECIMAL(10,2) NOT NULL,
     diferencia DECIMAL(10,2) NOT NULL,
