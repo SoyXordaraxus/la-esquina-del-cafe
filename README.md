@@ -414,6 +414,22 @@ el entorno. Los valores de ejemplo publicados en el repositorio (los de `.env.ej
 antiguo código del README) se ignoran aunque se copien a `.env`. No copies estos archivos a
 otros equipos ni los incluyas en capturas o entregas.
 
+**Generar el `.zip` del proyecto (entregas, USB).** No hay un script de empaquetado. Genera el
+`.zip` solo con los archivos del repositorio, que nunca incluyen `backend/.clave_sesion` ni
+`backend/.codigo_maestro` (están en `.gitignore`), ni `.env`, la base `backend/esquina.db` o
+`backend/backups/`:
+
+- En GitHub: **Code → Download ZIP** (es el `la-esquina-del-cafe-main.zip` de la instalación), o
+- desde la carpeta del proyecto, con Git (Windows, Linux o macOS):
+  `git archive --format=zip --prefix=la-esquina-del-cafe/ -o la-esquina-del-cafe.zip HEAD`
+
+**No comprimas la carpeta de trabajo con «Enviar a → Carpeta comprimida» ni con `zip -r`**:
+incluiría la clave de sesión, el código maestro, `.env`, la base y los respaldos. Si no hay otra
+opción, exclúyelos explícitamente, por ejemplo:
+`zip -r la-esquina-del-cafe.zip . -x ".git/*" "venv/*" "*/__pycache__/*" ".env" "backend/.clave_sesion" "backend/.codigo_maestro" "backend/*.db" "backend/backups/*"`.
+Si alguno de esos archivos llegó a salir del equipo, borra `backend/.clave_sesion` y
+`backend/.codigo_maestro` y reinicia: se generan nuevos y los anteriores dejan de servir.
+
 **Sesiones.** El token del login caduca a las `SESION_HORAS` horas. **Cerrar sesión**
 (`POST /api/auth/logout`, que `menu.js` llama al pulsar «Cerrar sesión») invalida el token: si
 alguien lo copió, deja de funcionar (401). Cambiar la contraseña de una cuenta (desde Usuarios o
