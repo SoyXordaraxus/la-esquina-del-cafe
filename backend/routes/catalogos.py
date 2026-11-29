@@ -100,6 +100,18 @@ def describir_historial(h: dict) -> str:
     return ", ".join(partes)
 
 
+def mensaje_no_eliminar_insumo(h: dict, activo: bool) -> str:
+    """RF 14: por qué no se puede eliminar y qué hacer en su lugar (lo muestra el diálogo Sí/No)."""
+    otros = dict(h, recetas=0)
+    historial = describir_historial(otros)
+    if h["recetas"]:
+        texto = f"Este insumo se usa en {_plural(h['recetas'], 'receta', 'recetas')}"
+        texto += f" y tiene historial ({historial})" if historial else ""
+    else:
+        texto = f"Este insumo tiene historial ({historial})"
+    return texto + ("; puedes desactivarlo." if activo else "; ya está desactivado y conserva su historial.")
+
+
 def productos_activos_con_insumo(db: Session, id_insumo: int) -> List[str]:
     filas = (
         db.query(Producto.nombre, Producto.estado)
@@ -137,6 +149,7 @@ def listar_insumos(incluir_inactivos: bool = True, db: Session = Depends(get_db)
             "motivo_no_eliminar": (
                 f"Tiene historial ({describir_historial(historial)}): usa Desactivar" if con_historial else ""
             ),
+            "mensaje_no_eliminar": mensaje_no_eliminar_insumo(historial, es_activo(i.estado)) if con_historial else "",
             "usado_en_productos_activos": productos_activos_con_insumo(db, i.id_insumo),
         })
     return {"insumos": resultado}
@@ -331,6 +344,10 @@ def listar_productos_con_recetas(db: Session = Depends(get_db)):
             "motivo_no_eliminar": (
                 f"Tiene historial ({_plural(ventas, 'venta', 'ventas')}): usa Desactivar" if ventas else ""
             ),
+            "mensaje_no_eliminar": (
+                f"Este producto tiene historial ({_plural(ventas, 'venta', 'ventas')}); "
+                + ("puedes desactivarlo para quitarlo de Caja." if es_activo(p.estado) else "ya está desactivado y conserva sus ventas.")
+            ) if ventas else "",
         })
 
     return {"productos": resultado}

@@ -69,7 +69,8 @@ function alternarEstadoUsuario(id) {
   mostrarConfirmacion({
     titulo: `${nuevoEstado === "Inactivo" ? "Desactivar" : "Reactivar"} cuenta`,
     mensaje: `¿Seguro que deseas cambiar el estado de "${u.nombre_usuario}" a ${nuevoEstado}?`,
-    textoConfirmar: "Sí, confirmar",
+    textoConfirmar: nuevoEstado === "Inactivo" ? "Sí, desactivar" : "Sí, activar",
+    nota: nuevoEstado === "Inactivo" ? "Ya no podrá iniciar sesión; puedes volver a activarla después." : "",
     onConfirmar: async () => {
       const admin = obtenerUsuario();
       const resp = await fetch(`${API_USUARIOS}/${id}`, {
@@ -151,6 +152,23 @@ document.addEventListener("DOMContentLoaded", async () => {
       return;
     }
 
+    // RF 14: desactivar una cuenta desde Editar también pide confirmación Sí/No
+    const original = id ? listaUsuarios.find(u => String(u.id_usuario) === String(id)) : null;
+    if (original && original.estado === "Activo" && payload.estado === "Inactivo") {
+      mostrarConfirmacion({
+        titulo: "Desactivar cuenta",
+        mensaje: `¿Seguro que deseas desactivar la cuenta de "${original.nombre_usuario}"? Ya no podrá iniciar sesión.`,
+        textoConfirmar: "Sí, desactivar",
+        nota: "Puedes volver a activarla después.",
+        onConfirmar: () => guardarUsuario(id, payload, errBox),
+      });
+      return;
+    }
+    await guardarUsuario(id, payload, errBox);
+  });
+});
+
+async function guardarUsuario(id, payload, errBox) {
     try {
       const resp = await fetch(id ? `${API_USUARIOS}/${id}` : API_USUARIOS, {
         method: id ? "PUT" : "POST",
@@ -167,5 +185,4 @@ document.addEventListener("DOMContentLoaded", async () => {
       errBox.textContent = mensajeExcepcion(err, "No se pudo guardar el usuario.");
       errBox.style.display = "block";
     }
-  });
-});
+}

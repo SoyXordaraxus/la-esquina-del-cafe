@@ -180,6 +180,8 @@ td.acciones-fila > * + * { margin-left: 6px; }
    (title) se vea en todos los navegadores, aunque el botón esté disabled */
 .btn-con-motivo { display: inline-block; cursor: not-allowed; }
 .btn-con-motivo .btn:disabled { pointer-events: none; }
+/* Eliminar con historial: se puede tocar y abre el diálogo que explica por qué y ofrece Desactivar */
+.btn-eliminar-con-historial { opacity: 0.7; cursor: help; }
 
 label { display: block; font-size: 0.8rem; color: var(--texto-suave); margin-bottom: 4px; }
 /* Todos los campos de texto comparten estilo (antes faltaban email, search, tel...) */

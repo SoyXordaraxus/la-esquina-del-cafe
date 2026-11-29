@@ -120,9 +120,27 @@ function confirmarDesactivarProducto(id) {
   });
 }
 
+// No se puede eliminar (tiene ventas): el mismo diálogo explica por qué y ofrece Desactivar
+function explicarNoEliminarProducto(prod) {
+  const activo = prod.estado === "activo";
+  mostrarConfirmacion({
+    titulo: `No se puede eliminar «${prod.nombre}»`,
+    mensaje: prod.mensaje_no_eliminar || prod.motivo_no_eliminar,
+    textoConfirmar: "Desactivar",
+    textoCancelar: activo ? "No" : "Entendido",
+    nota: activo ? "Desactivarlo lo quita de Caja; sus ventas se conservan y se puede volver a activar." : "",
+    soloInformar: !activo,
+    onConfirmar: () => cambiarEstadoProducto(prod.id_producto, "inactivo"),
+  });
+}
+
 function confirmarEliminarProducto(id) {
   const prod = listaProductos.find(p => p.id_producto === id);
-  if (!prod || !prod.puede_eliminar) return;
+  if (!prod) return;
+  if (!prod.puede_eliminar) {
+    explicarNoEliminarProducto(prod);
+    return;
+  }
   mostrarConfirmacion({
     titulo: `¿Eliminar «${prod.nombre}»?`,
     mensaje: "Nunca se ha vendido, así que se borrará del catálogo junto con su receta de forma permanente. ¿Deseas continuar?",
@@ -138,7 +156,7 @@ function botonesProducto(p) {
   const motivo = escaparHtml(p.motivo_no_eliminar || "Tiene historial: usa Desactivar");
   const eliminar = p.puede_eliminar
     ? `<button type="button" class="btn btn-peligro" onclick="confirmarEliminarProducto(${p.id_producto})">Eliminar</button>`
-    : `<span class="btn-con-motivo" title="${motivo}"><button type="button" class="btn btn-peligro" disabled aria-disabled="true" title="${motivo}">Eliminar</button></span>`;
+    : `<button type="button" class="btn btn-peligro btn-eliminar-con-historial" onclick="confirmarEliminarProducto(${p.id_producto})" title="${motivo}">Eliminar</button>`;
   return `
         <button type="button" class="btn btn-secundario" onclick="abrirModalEditarProducto(${p.id_producto})">Editar</button>
         ${estado}

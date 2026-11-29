@@ -71,6 +71,8 @@ print("== Listado: quién se puede eliminar y por qué no")
 ok(not LECHE["puede_eliminar"] and LECHE["motivo_no_eliminar"].startswith("Tiene historial (") and LECHE["motivo_no_eliminar"].endswith(": usa Desactivar"),
    f"insumo con recetas y lotes -> no se puede eliminar: «{LECHE['motivo_no_eliminar']}»")
 ok(LECHE["usado_en_productos_activos"] == ["Capuchino", "Frappé", "Latte"], f"Leche se usa en {LECHE['usado_en_productos_activos']}")
+ok(re.fullmatch(r"Este insumo se usa en 3 recetas y tiene historial \([^)]+\); puedes desactivarlo\.", LECHE["mensaje_no_eliminar"]),
+   f"mensaje para el diálogo (RF 14): «{LECHE['mensaje_no_eliminar']}»")
 
 # ------------------------------------------------------------------ desactivar con recetas activas
 print("== Desactivar insumo usado en productos activos -> 409 con la lista")
@@ -258,12 +260,18 @@ function contexto(pagina, respuestas) {
   await ci.confirmaciones[0].onConfirmar();
   res.patch = ci.peticiones.find(p => p.metodo === "PATCH");
   res.msgError = { clase: ci.elementos["msg-insumos"].className, texto: ci.elementos["msg-insumos"].textContent };
-  // Eliminar deshabilitado no hace nada; Eliminar habilitado pide confirmación y manda DELETE
+  // Eliminar con historial: el diálogo explica por qué y ofrece Desactivar (no manda DELETE);
+  // Eliminar sin historial pide confirmación y manda DELETE
+  const patchAntes = ci.peticiones.filter(p => p.metodo === "PATCH").length;
   vm.runInContext(`confirmarEliminarInsumo(${leche.id_insumo})`, ci);
-  res.eliminarDeshabilitado = ci.confirmaciones.length;
+  const exp = ci.confirmaciones[1];
+  res.explicacion = exp && { titulo: exp.titulo, mensaje: exp.mensaje, textoConfirmar: exp.textoConfirmar, soloInformar: !!exp.soloInformar };
+  await exp.onConfirmar();
+  res.patchDesdeEliminar = ci.peticiones.filter(p => p.metodo === "PATCH").slice(patchAntes);
+  res.deleteConHistorial = ci.peticiones.filter(p => p.metodo === "DELETE").length;
   vm.runInContext(`confirmarEliminarInsumo(9999)`, ci);
-  res.confirmEliminar = ci.confirmaciones[1] && ci.confirmaciones[1].titulo;
-  await ci.confirmaciones[1].onConfirmar();
+  res.confirmEliminar = ci.confirmaciones[2] && ci.confirmaciones[2].titulo;
+  await ci.confirmaciones[2].onConfirmar();
   res.delete = ci.peticiones.find(p => p.metodo === "DELETE");
   // ---- Productos
   const prods = datos.productos.productos;
@@ -289,8 +297,9 @@ function contexto(pagina, respuestas) {
         res = json.loads(salida.stdout.strip().splitlines()[-1])
         fl = res["filaLeche"]
         ok(">Editar</button>" in fl and ">Desactivar</button>" in fl and ">Activar<" not in fl, "insumo activo: Editar + Desactivar")
-        ok(re.search(r'<span class="btn-con-motivo" title="Tiene historial \([^"]+\): usa Desactivar"><button[^>]*disabled[^>]*>Eliminar</button></span>', fl),
-           "Eliminar deshabilitado con tooltip «Tiene historial (...): usa Desactivar»")
+        ok(re.search(r'<button[^>]*onclick="confirmarEliminarInsumo\(\d+\)"[^>]*title="Tiene historial \([^"]+\): usa Desactivar"[^>]*>Eliminar</button>', fl)
+           and "disabled" not in fl,
+           "Eliminar con historial se puede tocar (abre la explicación) y conserva el tooltip «Tiene historial (...): usa Desactivar»")
         fi = res["filaInactivo"]
         ok(">Activar</button>" in fi and ">Desactivar<" not in fi and re.search(r'<button[^>]*onclick="confirmarEliminarInsumo\(9999\)"[^>]*>Eliminar', fi) and "disabled" not in fi,
            "insumo inactivo sin historial: Activar + Eliminar habilitado")
@@ -300,12 +309,19 @@ function contexto(pagina, respuestas) {
            f"al confirmar manda PATCH .../estado {res['patch']['cuerpo']}")
         ok(res["msgError"]["clase"] == "alerta-error" and res["msgError"]["texto"].startswith("No se puede desactivar «Leche entera». Se usa en:"),
            f"el 409 se muestra con mensajeError(): {res['msgError']['texto']}")
-        ok(res["eliminarDeshabilitado"] == 1, "Eliminar de un insumo con historial no abre la confirmación")
+        e = res["explicacion"]
+        ok(e and e["titulo"] == "No se puede eliminar «Leche entera»" and e["mensaje"].startswith("Este insumo se usa en 3 recetas")
+           and e["textoConfirmar"] == "Desactivar" and not e["soloInformar"],
+           f"Eliminar con historial: diálogo que explica por qué y ofrece «Desactivar»: {e}")
+        ok(res["deleteConHistorial"] == 0 and len(res["patchDesdeEliminar"]) == 1
+           and res["patchDesdeEliminar"][0]["cuerpo"] == json.dumps({"estado": "Inactivo"}, separators=(",", ":")),
+           "«Desactivar» del diálogo manda PATCH .../estado y nunca DELETE")
         ok(res["confirmEliminar"] == "¿Eliminar «Inactivo X»?" and res["delete"]["url"] == "/api/catalogos/insumos/9999",
            f"Eliminar pide confirmación y manda DELETE {res['delete']['url']} (sin ?id_usuario)")
         fp = res["filaProd"]
-        ok(">Editar</button>" in fp and ">Desactivar</button>" in fp and "disabled" in fp and "usa Desactivar" in fp,
-           "productos: Editar + Desactivar + Eliminar deshabilitado con motivo")
+        ok(">Editar</button>" in fp and ">Desactivar</button>" in fp and "disabled" not in fp and "usa Desactivar" in fp
+           and "confirmarEliminarProducto(" in fp,
+           "productos: Editar + Desactivar + Eliminar (con motivo; abre la explicación)")
         ok(res["patchProd"]["cuerpo"] == json.dumps({"estado": "inactivo"}, separators=(",", ":")) and res["msgProd"] == "badge-verde",
            "productos: Desactivar confirma, manda PATCH y muestra el mensaje")
 
