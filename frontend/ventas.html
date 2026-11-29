@@ -93,6 +93,9 @@
             <div><small>Ventas con tarjeta (netas)</small><strong id="corte-tarjeta">$0.00</strong></div>
           </div>
           <div id="corte-cerrado" style="display:none;"></div>
+          <!-- Solo Administrador: reabrir el corte cerrado (Caja vuelve a cobrar; el próximo cierre recalcula) -->
+          <button type="button" class="btn btn-secundario" id="btn-reabrir-corte" style="display:none; margin-top:10px;">Reabrir corte</button>
+          <p class="modal-nota" id="corte-reaperturas" style="display:none; margin:6px 0 10px;"></p>
           <div class="corte-cierre" id="corte-form">
             <div class="campo">
               <label for="corte-fisico">Efectivo contado en caja ($ MXN)</label>
@@ -153,6 +156,8 @@
     </div>
   </div>
 
+  <!-- Solo existe si la página la sirve FastAPI: config.js usa entonces el mismo origen -->
+  <script src="servidor-api.js"></script>
   <script src="js/config.js"></script>
 
   <script src="js/menu.js"></script>

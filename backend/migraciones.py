@@ -182,6 +182,25 @@ def _paso_correo_opcional(conn: Connection, ctx: Contexto) -> None:
         ctx.aplicados.append(f"usuario.correo: {r.rowcount} correo(s) vacío(s) guardados como NULL")
 
 
+def _paso_costo_unitario_precision(conn: Connection, ctx: Contexto) -> None:
+    """
+    lote_insumo.costo_unitario: DECIMAL(10,2) -> DECIMAL(12,4). Es el precio por unidad de
+    compra; con 2 decimales se perdían centavos de fracción y el tope era bajo.
+    MySQL: MODIFY. SQLite no fija precisión en la columna (afinidad NUMERIC): el modelo ya
+    lee y escribe 4 decimales, no hay nada que cambiar en el archivo.
+    """
+    if ctx.motor != "mysql" or "lote_insumo" not in ctx.tablas:
+        return
+    col = _columnas(conn, "lote_insumo").get("costo_unitario")
+    if col is None:
+        return
+    escala = getattr(col["type"], "scale", None) or 0
+    precision = getattr(col["type"], "precision", None) or 0
+    if escala < 4 or precision < 12:
+        conn.execute(text("ALTER TABLE lote_insumo MODIFY costo_unitario DECIMAL(12,4) NOT NULL"))
+        ctx.aplicados.append("lote_insumo.costo_unitario: ahora DECIMAL(12,4)")
+
+
 MENSAJE_BITACORA = "La bitácora es de solo lectura"
 TRIGGERS_BITACORA = {
     "trg_bitacora_no_update": "UPDATE",
@@ -226,6 +245,7 @@ PASOS: List[Callable[[Connection, Contexto], None]] = [
     _paso_triggers_bitacora,
     _paso_devoluciones_y_corte,
     _paso_correo_opcional,
+    _paso_costo_unitario_precision,
 ]
 
 

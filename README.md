@@ -53,7 +53,7 @@ se usa desde el navegador.
 | Inicio de sesión (`login.html`) | Login con usuario o correo y contraseña; sesión con token firmado y menú según el rol. Recuperación de contraseña con código maestro. | RF 1, 1.1, 1.2 |
 | Panel principal (`inicio.html`) | Ventas netas y tickets del día, alertas de caducidad y de existencias (con su nivel: caducado, urgente, preventivo, stock bajo) y botones que llevan a la acción (reabastecer, registrar merma, ver lote). | RF 6.1, 9, 10 |
 | Caja (`caja.html`) | Comanda y **cobro rápido en 3 toques** (ver abajo). Muestra qué productos se pueden vender según el stock compartido entre recetas; el backend vuelve a validar el stock y descuenta los insumos por PEPS en una sola transacción. Avisos sin ventanas que haya que cerrar. Si el cobro se rechaza por falta de insumos, la comanda se conserva y "Ajustar comanda" la reduce a lo disponible (lo calcula el backend). Botón **Corte de caja** para el cierre del día por el Barista/Cajero. | RF 7, 7.1, 15, 16, 19 |
-| Recepción (`recepcion.html`) | Entrada de lotes con **Lote** (código del proveedor, único por insumo), proveedor, costo, caducidad (no puede ser pasada) y No. de factura/nota (`FAC-` + 3 a 8 dígitos). Convierte la unidad de compra a la unidad base (1 kg = 1000 g). | RF 2, 4, 4.1, 18 |
+| Recepción (`recepcion.html`) | Entrada de lotes con **Lote** (código impreso por el proveedor en el empaque, p. ej. LA-011126; identifica el grupo con la misma caducidad y es único por insumo), proveedor, **costo por unidad de compra** (el precio de la factura, p. ej. $22 por L; el costo por unidad base es costo ÷ factor de conversión), caducidad (no puede ser pasada) y **Nota de recepción (opcional)**: texto libre corto (máx. 30), sin repetirse para el mismo insumo; se guarda en `numero_factura` (Diseño v2.1). RF 4 no pide factura. Convierte a la unidad base y solo acepta la unidad base, su múltiplo (kg ↔ g, L ↔ ml) o la unidad de compra del catálogo con su factor (1 cja = 50 pza); el selector muestra solo esas. | RF 2, 4, 4.1, 18 |
 | Mermas (`mermas.html`) | Baja de insumos por motivo de catálogo. Si la pérdida supera $100.00 MXN y la registra un Cajero, se pide la contraseña del Administrador; el Cajero no ve el monto exacto (el costo ni siquiera llega a su navegador: el backend solo le dice si hará falta la autorización). | RF 11, 11.1, 11.2, 14 |
 | Inventario / Semáforo (`semaforo.html`) | Existencias por insumo contra su mínimo de reposición: verde (más de 120 %), amarillo (101–120 %), rojo (100 % o menos). Excluye lotes caducados o agotados, usa la misma existencia vigente que Caja, Panel y Caducidades, y se actualiza solo (al volver a la pestaña y cada 15 s). | RF 10, 10.1 |
 | Caducidades (`caducidades.html`) | Lotes por vencer (alerta hasta 5 días antes). Los lotes vencidos pasan solos a "Caducado" y los que llegan a 0 a "Agotado". | RF 5, 6, 6.1 |
@@ -77,7 +77,14 @@ se usa desde el navegador.
   Administrador lo consulta (y también puede cerrarlo) desde Ventas. Efectivo esperado =
   ventas en efectivo − cancelaciones en efectivo − devoluciones en efectivo (por fecha de la
   venta); se captura el efectivo contado, se confirma Sí/No y se guarda la diferencia con el
-  responsable. Un corte por día.
+  responsable. **Un corte por día: una vez cerrado, el cobro de ese día queda bloqueado**
+  (Caja muestra "El corte de hoy ya se cerró" y deshabilita Cobrar; el API responde 409). Así el
+  efectivo contado siempre corresponde a todas las ventas del día. Se eligió esto en lugar de
+  varios cierres por día porque el sistema no maneja turnos; el cobro se habilita al día siguiente
+  o cuando el **Administrador reabre el corte** desde Ventas ("Reabrir corte", con confirmación
+  Sí/No y registro en la bitácora). El cierre anterior se conserva como "reabierto" y el siguiente
+  cierre recalcula con todas las ventas del día. Caja detecta la reapertura sola (revisa cada 30 s
+  mientras el corte está cerrado).
 
 ### Cobro rápido en Caja (RF 16: máximo 3 interacciones)
 
@@ -311,6 +318,11 @@ presentaciones van entre paréntesis, p. ej. "Yogur natural (envase de 150 g)"),
 que usó el equipo evaluador, y tres ventas reales del turno registradas con el mismo servicio
 de Caja (con detalle y consumo PEPS).
 
+**Administradores:** un Administrador no puede desactivar su propia cuenta ni quitarse el rol, y
+siempre debe quedar al menos un Administrador activo (el sistema lo rechaza con un mensaje).
+El nombre de usuario no puede contener «@» (se confundiría con un correo al iniciar sesión) y el
+rol solo puede ser Administrador o Cajero.
+
 **Recuperar contraseña:** en el login, "¿Olvidaste tu contraseña?" pide el usuario o correo,
 el **código maestro** del establecimiento y la nueva contraseña (alfanumérica, mínimo 8
 caracteres). El código maestro es el valor de `CODIGO_MAESTRO` (por omisión
@@ -376,7 +388,7 @@ En Windows se escriben en `.env` (ver `.env.ejemplo`); en Linux/macOS se exporta
 | `SESION_HORAS` | Horas que dura una sesión antes de pedir login otra vez. | `12` | `8` |
 | `HORA_RESPALDO` | Hora del respaldo diario (`HH:MM`, hora del negocio). Si el equipo está apagado a esa hora, el respaldo se hace al arrancar. Un valor inválido usa 23:00. | `23:00` | `22:30` |
 | `RUTA_RESPALDO_EXTERNO` | Carpeta de la unidad externa donde se copia cada respaldo, con retención de 30 días. **La carpeta debe existir**: no se crea sola, para no escribir en el disco interno cuando la USB no está conectada. Si no está definida o no está disponible, el respaldo queda solo en local y se registra un aviso. | sin definir | `E:\RespaldosCafe` · `/media/usb/respaldos` |
-| `PUERTO` | Puerto del servidor (`iniciar.bat` e `iniciar.sh`). | `8000` | `8001` |
+| `PUERTO` | Puerto del servidor (`iniciar.bat` e `iniciar.sh`). Las páginas servidas por el sistema llaman al API en su mismo origen, así que funciona con cualquier puerto; el 8000 fijo de `config.js` solo se usa al abrir el HTML con doble clic (`file://`) o con un servidor estático externo. | `8000` | `8080` |
 | `HOST` | Interfaz donde escucha el servidor (solo `iniciar.bat`; `iniciar.sh` usa `0.0.0.0`). Con `0.0.0.0` se puede entrar desde otros equipos de la red. | `127.0.0.1` | `0.0.0.0` |
 
 ---
@@ -498,27 +510,54 @@ se prueban con Node si está instalado (si no, esas comprobaciones se omiten).
 | Archivo | Qué prueba |
 |---|---|
 | `prueba_bitacora_inmutable.py` | La bitácora rechaza UPDATE/DELETE en la base (triggers) e INSERT sigue funcionando (RF 13). |
+| `prueba_cache_estaticos.py` | `.js` y `.css` con `Cache-Control: no-cache` + ETag (304 si no cambiaron, versión nueva si se actualizaron); `.html` con `no-store`. |
 | `prueba_caja_sin_backend.py` | Caja sin catálogo simulado: sin backend avisa y no permite cobrar. |
-| `prueba_caja_stock_factura.py` | Límite de la comanda según el stock compartido (validar-comanda, RF 7, 7.1) y factura `FAC-####` en Recepción (RF 18). |
+| `prueba_caja_stock_factura.py` | Límite de la comanda según el stock compartido (validar-comanda, RF 7, 7.1). |
 | `prueba_capas.py` | Separación por capas: controladores sin acceso directo a la BD, servicios sin FastAPI, mismas URLs, merma previsualizada sin costo para el Cajero, nivel_alerta del backend. |
 | `prueba_catalogos_estado.py` | Editar, desactivar/activar y eliminar insumos y productos. |
+| `prueba_categorias_caja.py` | Pestañas de Caja generadas con las categorías de los productos activos (Panadería y Repostería aparecen y se venden); nombres escapados. |
 | `prueba_cobro_rapido.py` | Venta de un producto en 3 toques con pago exacto, tarjeta o billete; sin `alert()`; Enter y doble toque (RF 16). |
 | `prueba_confirmaciones.py` | Diálogo Sí/No único en eliminar, cancelar, devolver y desactivar; "Desactivar" cuando no se puede eliminar (RF 14). |
 | `prueba_contrasenas.py` | Contraseña solo con letras y números, mínimo 8, en alta, edición y recuperación (RF 1.1). |
+| `prueba_corte_bloquea_cobro.py` | Con el corte del día cerrado, el cobro se bloquea (409 «El corte de hoy ya se cerró», sin venta ni descuento); Caja deshabilita Cobrar y muestra el aviso; el corte de ayer no afecta hoy. |
+| `prueba_costo_lote.py` | Convención única del costo de lote: por unidad de compra (factura), costo base = costo ÷ factor en mermas, PEPS y reportes; leche $22/L, merma de 5 L = $110 pide autorización; `DECIMAL(12,4)`. |
 | `prueba_devolucion_parcial.py` | Devolución de productos específicos (con lote caducado a merma), cancelación posterior, tarjetas del historial y corte de caja por el Cajero (RF 9). |
+| `prueba_dialogos_insumos.py` | Insumo usado en productos activos: Eliminar y Desactivar solo informan y listan los productos (sin ofrecer Desactivar); «Esta acción no se puede deshacer» solo en acciones irreversibles (diálogo real de `menu.js`). |
 | `prueba_errores_sesion.py` | Mensajes de error y cierre de sesión. |
 | `prueba_inventario_vigente.py` | Inventario, Caducidades, Panel y Caja muestran la misma existencia vigente tras cada movimiento; semáforo en tiempo real (RF 8, 10). |
+| `prueba_limites.py` | Máximos de monto recibido, cantidades de recepción, precio, costo, factor, mínimo, receta, cantidad y total de venta, efectivo del corte y costos calculados (400 legible, NaN/Infinity incluidos, nunca 500; corrida también contra MySQL estricto). |
 | `prueba_lote.py` | Campo Lote en Recepción: obligatorio, formato, único por insumo y visible en todas las pantallas y reportes (RF 4). |
+| `prueba_merma_sin_costo_cajero.py` | `POST /api/almacen/mermas` no devuelve el costo al Cajero (RF 11.2); el Administrador sí lo recibe; ninguna respuesta del Cajero trae claves de costo. |
 | `prueba_migraciones.py` | Migraciones sobre una base con el esquema anterior: idempotentes y el sistema funciona después. |
+| `prueba_nombres_duplicados.py` | Productos e insumos rechazan nombres repetidos sin distinguir mayúsculas, acentos en mayúscula ni espacios; al editar, el propio nombre no cuenta. |
+| `prueba_nota_recepcion.py` | Nota de recepción opcional (antes factura `FAC-####`): texto libre de hasta 30 caracteres, única por insumo si se captura; ayuda bajo el campo Lote. |
 | `prueba_panel_acciones.py` | Botones de acciones del panel principal y badges. |
+| `prueba_puerto_api.py` | `config.js` usa el mismo origen cuando la página la sirve FastAPI (marca `/servidor-api.js`), con cualquier `PUERTO`; el 8000 fijo solo para `file://` y servidores estáticos externos. |
+| `prueba_reabrir_corte.py` | «Reabrir corte» solo para el Administrador (403 al Cajero), con confirmación Sí/No y bitácora; Caja vuelve a cobrar y el siguiente cierre recalcula con todas las ventas del día. |
+| `prueba_recepcion_validaciones.py` | Recepción rechaza costo negativo y proveedor inexistente (400, sin crear lote); costo 0 y sin proveedor sí se aceptan. |
 | `prueba_reiniciar.py` | `preparar.py reiniciar` sobre una base con datos viejos: pide SI, respaldo previo, seed nuevo (Panqué y sus 4 insumos, sin insumos duplicados) y no borra respaldos existentes. |
 | `prueba_reportes.py` | Reportes PDF y CSV de ventas, consumo y mermas (RF 12). |
 | `prueba_respaldos.py` | Respaldo diario programado, recuperación al arrancar, sin duplicados, unidad externa, retención de 30 días, folio y endpoint de estado (RF 21). |
 | `prueba_seed.py` | Datos iniciales: un insumo por concepto, Panqué de mantequilla, recetas coherentes y ventas reales. |
 | `prueba_stock_insuficiente.py` | Cobro con stock insuficiente -> 409 sin efectos; cobros simultáneos sin vender de más (SQLite y MySQL); "Ajustar comanda" (RF 7). |
+| `prueba_unidad_base_insumo.py` | La unidad base de un insumo con lotes, recetas o movimientos no se puede cambiar (409 que sugiere crear un insumo nuevo); selector deshabilitado en `insumos.js`. |
+| `prueba_unidades_recepcion.py` | Recepción solo acepta la unidad base, su múltiplo (kg↔g, L↔ml) o la unidad de compra del catálogo; 2 cja de "Vasos 12 oz" = 100 pza, leche con kg → 400; selector de recepcion.js con las unidades del insumo. |
 | `prueba_unidades_selectores.py` | Unidad base visible en los selectores de insumo de recetas, recepción y mermas. |
+| `prueba_usuarios_admin.py` | Un Administrador no puede desactivarse ni quitarse el rol y nunca quedan 0 Administradores activos (400); `usuarios.js` lo bloquea; flujo del formulario: contraseña con símbolo → mensaje, sin símbolo → guarda. |
 | `prueba_usuarios_correo.py` | Correo de usuario opcional y único si se captura. |
+| `prueba_usuarios_nombre_rol.py` | Nombre de usuario sin «@» (no igual al correo de otra cuenta), correo distinto del nombre de usuario de otra cuenta y rol solo Administrador o Cajero (400/409); mismas reglas en `usuarios.js`. |
+| `prueba_xss_semaforo.py` | `semaforo.js` escapa nombre, categoría, código, unidad y etiquetas (tarjetas, filtros y modal); un insumo `<img src=x onerror=...>` no genera etiquetas ni atributos. |
 | `prueba_zona_horaria.py` | Una venta a las 23:30 hora de México cuenta en ese día aunque en UTC ya sea el siguiente. |
+
+### Límites de los valores capturados
+
+Para que ningún número desborde su columna `DECIMAL` en MySQL (que en modo estricto lo rechaza
+con error), `backend/services/limites.py` concentra los máximos y se validan antes de guardar,
+con un mensaje legible (400): precio $100,000.00; costo por unidad de compra $1,000,000.00;
+cantidad de un lote 10,000,000 en unidad base; monto recibido $100,000.00; total de una venta
+$1,000,000.00; 999 piezas por producto en una venta; factor de conversión de 0.0001 a 100,000;
+mínimo 10,000,000; efectivo contado del corte $10,000,000.00. Si aun así la base rechaza un
+valor, el sistema responde 400 y no 500.
 
 ### Migraciones de bases existentes
 
@@ -606,6 +645,12 @@ Python marcando **"Add python.exe to PATH"**. En PowerShell, si usas la ruta com
 Python, ponle `&` adelante: `& "C:\ruta\a\python.exe" -m venv venv`. Corre los comandos
 siempre **dentro de la carpeta del proyecto** (la que contiene `requirements.txt`); si no,
 aparece "Could not open requirements file".
+
+**Después de actualizar, una pantalla se comporta como antes**
+El servidor ya obliga al navegador a revalidar los `.js` y `.css` en cada carga
+(`Cache-Control: no-cache`) y no guarda las páginas `.html` (`no-store`). Si aun así ves algo
+viejo, es que el navegador lo guardó con una versión anterior del sistema: recarga una vez con
+Ctrl+F5 (Cmd+Shift+R en macOS).
 
 **"MySQL no responde"**
 - Windows: abre *Servicios*, busca `MySQL80` y dale *Iniciar* (o `net start MySQL80` en una

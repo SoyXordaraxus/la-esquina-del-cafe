@@ -39,7 +39,7 @@ CREATE TABLE lote_insumo (
     id_proveedor INT NULL,
     cantidad_recibida DECIMAL(10,2) NOT NULL,
     cantidad_disponible DECIMAL(10,2) NOT NULL,
-    costo_unitario DECIMAL(10,2) NOT NULL,
+    costo_unitario DECIMAL(12,4) NOT NULL,       -- precio por unidad de compra (factura)
     fecha_entrada TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     caducidad DATE NULL,
     numero_factura VARCHAR(50) NULL,              -- No. de factura o nota (Diseño v2.1)

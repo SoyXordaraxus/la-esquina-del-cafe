@@ -45,7 +45,8 @@ class LoteInsumo(Base):
     id_proveedor = Column(Integer, ForeignKey("proveedor.id_proveedor"), nullable=True)
     cantidad_recibida = Column(DECIMAL(10, 2), nullable=False)
     cantidad_disponible = Column(DECIMAL(10, 2), nullable=False)
-    costo_unitario = Column(DECIMAL(10, 2), nullable=False)
+    # Precio por UNIDAD DE COMPRA del insumo (lo que dice la factura); 4 decimales
+    costo_unitario = Column(DECIMAL(12, 4), nullable=False)
     fecha_entrada = Column(TIMESTAMP, server_default=func.now(), default=ahora_utc)
     caducidad = Column(Date, nullable=True)
     numero_factura = Column(String(50), nullable=True)   # No. de factura o nota (Diseño v2.1), distinto del lote

@@ -50,10 +50,12 @@
   Abrir: abrirModal("mi-modal")      Cerrar: cerrarModal("mi-modal")
 
   Confirmación M1 (ya existe, NO la copies):
-  mostrarConfirmacion({ titulo: "Eliminar", mensaje: "¿Desea eliminarlo?", onConfirmar: () => { ... } });
+  mostrarConfirmacion({ titulo: "Eliminar", mensaje: "¿Desea eliminarlo?", irreversible: true, onConfirmar: () => { ... } });
   -->
 
   <!-- Obligatorio y siempre PRIMERO -->
+  <!-- Solo existe si la página la sirve FastAPI: config.js usa entonces el mismo origen -->
+  <script src="servidor-api.js"></script>
   <script src="js/config.js"></script>
   <script src="js/menu.js"></script>
 

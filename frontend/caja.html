@@ -32,7 +32,7 @@
       cursor: pointer;
       transition: all 0.2s;
     }
-    .btn-categoria.activa {
+    .btn-categoria.activa, .btn-categoria[aria-pressed="true"] {
       background-color: #C8963E; /* Acento ámbar del diseño */
       color: #FFFFFF;
       border-color: #C8963E;
@@ -239,10 +239,8 @@
         <div class="caja-layout">
           <!-- ZONA IZQUIERDA (2/3): Categorías y cuadrícula de productos -->
           <div>
+            <!-- Pestañas generadas por caja.js con las categorías de los productos activos -->
             <div class="categorias-bar" id="categorias-bar">
-              <button type="button" class="btn-categoria activa" data-cat="Bebidas calientes">Bebidas calientes</button>
-              <button type="button" class="btn-categoria" data-cat="Bebidas frías">Bebidas frías</button>
-              <button type="button" class="btn-categoria" data-cat="Alimentos">Alimentos</button>
             </div>
 
             <div class="productos-grid" id="productos-grid">
@@ -284,6 +282,8 @@
 
             <div class="comanda-total" id="comanda-total">Total: $0.00</div>
 
+            <!-- El corte de hoy ya se cerró: el cobro queda bloqueado hasta mañana -->
+            <div class="alerta-error" id="aviso-corte" role="status" style="display:none; margin-bottom:10px;"></div>
             <div class="comanda-acciones">
               <button type="button" class="btn btn-secundario" id="btn-cancelar-comanda">
                 Cancelar comanda
@@ -388,6 +388,8 @@
   </div>
 
   <!-- Scripts: menu.js siempre primero, luego caja.js -->
+  <!-- Solo existe si la página la sirve FastAPI: config.js usa entonces el mismo origen -->
+  <script src="servidor-api.js"></script>
   <script src="js/config.js"></script>
   <script src="js/menu.js"></script>
   <script src="js/caja.js"></script>

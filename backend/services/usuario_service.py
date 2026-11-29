@@ -45,8 +45,33 @@ def validar_politica(contrasena: str) -> None:
         raise DatosInvalidos(MENSAJE_POLITICA)
 
 
+ROLES_VALIDOS = ("Administrador", "Cajero")
+
+
 def _rol_valido(rol: Optional[str]) -> str:
-    return "Administrador" if rol == "Administrador" else "Cajero"
+    """Solo Administrador o Cajero (sin distinguir mayúsculas). Antes cualquier otro texto
+    se convertía en Cajero sin avisar."""
+    texto = (rol or "").strip().lower()
+    for valido in ROLES_VALIDOS:
+        if texto == valido.lower():
+            return valido
+    raise DatosInvalidos("El rol debe ser Administrador o Cajero.")
+
+
+def _validar_nombre_y_correo(db: Session, nombre: str, correo: Optional[str], id_usuario: Optional[int] = None,
+                             nombre_actual: Optional[str] = None) -> None:
+    """
+    El login acepta usuario O correo: un nombre de usuario no puede parecer un correo (con «@»)
+    ni ser igual al correo de otra cuenta, y un correo no puede ser el nombre de usuario de otra.
+    Una cuenta antigua que ya tenía «@» en el nombre puede conservarlo al editarse.
+    """
+    if "@" in nombre and nombre != nombre_actual:
+        raise DatosInvalidos("El nombre de usuario no puede contener «@»: se confundiría con un correo al iniciar sesión.")
+    otras = db.query(Usuario).filter(Usuario.id_usuario != id_usuario) if id_usuario else db.query(Usuario)
+    if otras.filter(func.lower(Usuario.correo) == nombre.lower()).first():
+        raise Conflicto(f"«{nombre}» es el correo de otra cuenta; elige otro nombre de usuario.")
+    if correo and otras.filter(func.lower(Usuario.nombre_usuario) == correo.lower()).first():
+        raise Conflicto(f"El correo {correo} es el nombre de usuario de otra cuenta.")
 
 
 def _buscar_por_usuario_o_correo(db: Session, texto: str) -> Optional[Usuario]:
@@ -75,12 +100,36 @@ def listar_usuarios(db: Session) -> dict:
     }
 
 
+def _es_admin_activo(usr: Usuario) -> bool:
+    return rol_normalizado(usr.rol) == "Administrador" and (usr.estado or "").strip().lower() == "activo"
+
+
+def _proteger_administradores(db: Session, id_admin: int, usr: Usuario, nuevo_rol: str, nuevo_estado: str) -> None:
+    """
+    RF 1: un Administrador no puede desactivarse ni quitarse el rol a sí mismo, y nunca
+    puede quedar el sistema sin ningún Administrador activo (nadie podría gestionar usuarios).
+    """
+    deja_de_ser_admin_activo = _es_admin_activo(usr) and not (nuevo_rol == "Administrador" and nuevo_estado == "Activo")
+    if usr.id_usuario == id_admin:
+        if nuevo_estado != "Activo":
+            raise DatosInvalidos("No puedes desactivar tu propia cuenta. Pide a otro Administrador que lo haga.")
+        if nuevo_rol != "Administrador":
+            raise DatosInvalidos("No puedes quitarte el rol de Administrador. Pide a otro Administrador que lo haga.")
+    if deja_de_ser_admin_activo:
+        otros = [u for u in db.query(Usuario).filter(Usuario.id_usuario != usr.id_usuario).all() if _es_admin_activo(u)]
+        if not otros:
+            raise DatosInvalidos(f"«{usr.nombre_usuario}» es el único Administrador activo: debe quedar al menos uno. "
+                                 "Crea o activa otro Administrador antes de cambiar esta cuenta.")
+
+
 def crear_usuario(db: Session, id_admin: int, nombre_usuario: str, correo: Optional[str], contrasena: str, rol: str) -> dict:
     try:
         nombre = (nombre_usuario or "").strip()
         if not nombre:
             raise DatosInvalidos("El nombre de usuario es obligatorio.")
         correo = normalizar_correo(correo)
+        rol_valido = _rol_valido(rol)
+        _validar_nombre_y_correo(db, nombre, correo)
         validar_politica(contrasena)
 
         if db.query(Usuario).filter(func.lower(Usuario.nombre_usuario) == nombre.lower()).first():
@@ -88,7 +137,6 @@ def crear_usuario(db: Session, id_admin: int, nombre_usuario: str, correo: Optio
         if correo and db.query(Usuario).filter(func.lower(Usuario.correo) == correo).first():
             raise Conflicto(f"El correo {correo} ya está registrado en otra cuenta.")
 
-        rol_valido = _rol_valido(rol)
         nuevo = Usuario(nombre_usuario=nombre, correo=correo, contrasena=hashear(contrasena), rol=rol_valido, estado="Activo")
         db.add(nuevo)
         db.flush()
@@ -111,6 +159,8 @@ def editar_usuario(db: Session, id_admin: int, id_usuario: int, nombre_usuario: 
         if not nombre:
             raise DatosInvalidos("El nombre de usuario es obligatorio.")
         correo = normalizar_correo(correo)
+        nuevo_rol = _rol_valido(rol)
+        _validar_nombre_y_correo(db, nombre, correo, id_usuario=id_usuario, nombre_actual=usr.nombre_usuario)
 
         dup_user = (
             db.query(Usuario)
@@ -127,6 +177,9 @@ def editar_usuario(db: Session, id_admin: int, id_usuario: int, nombre_usuario: 
         if dup_mail:
             raise Conflicto(f"El correo {correo} ya está registrado en otra cuenta.")
 
+        nuevo_estado = "Activo" if estado == "Activo" else "Inactivo"
+        _proteger_administradores(db, id_admin, usr, nuevo_rol, nuevo_estado)
+
         if contrasena:   # vacía = conservar la actual; con espacios no cumple la política
             validar_politica(contrasena)
             usr.contrasena = hashear(contrasena)
@@ -134,8 +187,8 @@ def editar_usuario(db: Session, id_admin: int, id_usuario: int, nombre_usuario: 
         estado_anterior = usr.estado
         usr.nombre_usuario = nombre
         usr.correo = correo
-        usr.rol = _rol_valido(rol)
-        usr.estado = "Activo" if estado == "Activo" else "Inactivo"
+        usr.rol = nuevo_rol
+        usr.estado = nuevo_estado
 
         accion = "USUARIO_DESACTIVADO" if (estado_anterior == "Activo" and usr.estado == "Inactivo") else "USUARIO_EDITADO"
         registrar_bitacora(db, id_admin, accion, f"Usuario #{id_usuario} ({usr.nombre_usuario}) · Rol: {usr.rol} · Estado: {usr.estado}")

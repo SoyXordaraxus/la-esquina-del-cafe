@@ -92,7 +92,7 @@ with SessionLocal() as db:
         db.rollback()
         ok(True, "la base de datos rechaza un lote repetido para el mismo insumo (índice único)")
 
-print("== Factura/nota se conserva como campo propio (Diseño v2.1)")
+print("== Nota de recepción (numero_factura) se conserva como campo propio (Diseño v2.1)")
 lotes = {l["id_lote"]: l for l in c.get("/api/almacen/lotes", headers=A).json()["lotes"]}
 nuevo = lotes[ID_LOTE]
 ok(nuevo["codigo_lote"] == "LA-011126" and nuevo["numero_factura"].startswith("FAC-"), f"lote {nuevo['codigo_lote']} y factura {nuevo['numero_factura']} por separado")
@@ -147,7 +147,7 @@ vm.runInContext(fs.readFileSync(raiz + "/frontend/js/recepcion.js", "utf8"), ctx
   ctx.alCargar();
   await new Promise(r => setImmediate(r));
   Object.assign(el("rec-insumo"), { value: "5" }); Object.assign(el("rec-cantidad"), { value: "1" });
-  Object.assign(el("rec-unidad"), { value: "L" }); Object.assign(el("rec-costo"), { value: "20" }); Object.assign(el("rec-factura"), { value: "1045" });
+  Object.assign(el("rec-unidad"), { value: "L" }); Object.assign(el("rec-costo"), { value: "20" }); Object.assign(el("rec-factura"), { value: " FAC-1045 " });
   const enviar = () => Promise.all(oyentes["form-recepcion:submit"].map(f => f({ preventDefault() {} })));
   el("rec-lote").value = "L 1";
   await enviar();
@@ -178,8 +178,8 @@ else:
         ok(res["opcion"] == "Leche entera · Lote LA-011126 · cad. 12/12/2026", f"selector de Mermas: «{res['opcion']}»")
 
 estatico = (RAIZ / "frontend" / "recepcion.html").read_text(encoding="utf-8")
-ok('id="rec-lote"' in estatico and "Lote *" in estatico and "No. de factura/nota *" in estatico,
-   "recepcion.html tiene «Lote *» y conserva «No. de factura/nota *»")
+ok('id="rec-lote"' in estatico and "Lote *" in estatico and "Nota de recepción (opcional)" in estatico,
+   "recepcion.html tiene «Lote *» y conserva la nota (numero_factura) como «Nota de recepción (opcional)»")
 
 print()
 print("RESULTADO:", "TODO OK" if not fallas else f"{len(fallas)} FALLA(S)")

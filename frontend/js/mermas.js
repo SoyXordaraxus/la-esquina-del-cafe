@@ -194,6 +194,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       titulo: "Confirmar baja por merma",
       mensaje: `¿Deseas descontar ${cantidad} ${lote.unidad} de "${lote.insumo}" (lote ${lote.codigo_lote}) por motivo de ${motivo}?`,
       textoConfirmar: "Sí, registrar merma",
+      irreversible: true,
       onConfirmar: async () => {
         try {
           await enviarMerma(payload);

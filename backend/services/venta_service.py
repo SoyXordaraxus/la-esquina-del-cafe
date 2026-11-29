@@ -21,7 +21,10 @@ from models import (
 )
 from services.bitacora import registrar_bitacora
 from services.estados import LOTE_AGOTADO, LOTE_CADUCADO, LOTE_VIGENTE
-from services.inventario_service import existencias_vigentes, lotes_vigentes
+from services.inventario_service import costo_base_decimal, existencias_vigentes, lotes_vigentes
+from services.limites import (
+    CANTIDAD_VENTA_MAX, EFECTIVO_CORTE_MAX, MONTO_RECIBIDO_MAX, TOTAL_VENTA_MAX, validar_dinero_calculado, validar_numero,
+)
 from services.tiempo import ahora_utc, hoy_local, iso_local, rango_utc
 
 FORMA_EFECTIVO = "Efectivo"
@@ -76,6 +79,35 @@ class VentaYaCancelada(ErrorVenta):
     """La venta ya estaba cancelada."""
 
 
+class CobroBloqueadoPorCorte(ErrorVenta):
+    """El corte de caja de hoy ya se cerró: no se registran más ventas ese día."""
+
+
+# Decisión (bug exploratorio 11): UN corte vigente por día y, mientras esté cerrado, el cobro
+# de ese día se bloquea. Así el efectivo contado del corte siempre corresponde a todas las
+# ventas del día. El Administrador puede REABRIRLO (queda como "reabierto", con bitácora): se
+# vuelve a cobrar y el siguiente cierre recalcula con todas las ventas del día.
+MENSAJE_CORTE_CERRADO = ("El corte de hoy ya se cerró: no se pueden registrar más ventas hoy. "
+                         "El cobro se habilita mañana o si un Administrador reabre el corte (Ventas).")
+
+
+CORTE_CERRADO, CORTE_REABIERTO = "cerrado", "reabierto"
+
+
+def _es_cierre_vigente():
+    """Cierres que cuentan: estado 'cerrado' (o NULL en bases anteriores). Los reabiertos no."""
+    return or_(CorteCaja.estado == CORTE_CERRADO, CorteCaja.estado.is_(None))
+
+
+def _cierre_vigente(db: Session, fecha: date):
+    return db.scalars(select(CorteCaja).where(CorteCaja.fecha_corte == fecha, _es_cierre_vigente())
+                      .order_by(CorteCaja.id_corte.desc())).first()
+
+
+def corte_cerrado(db: Session, fecha: date) -> bool:
+    return _cierre_vigente(db, fecha) is not None
+
+
 class StockInsuficiente(ErrorVenta):
     """Falta algún insumo. 'faltantes' lista qué insumos y cuánto."""
 
@@ -114,10 +146,8 @@ def _lote_caducado(lote, hoy: date) -> bool:
 
 
 def _costo_base(lote, insumo) -> Decimal:
-    """costo_unitario es por unidad de compra; se divide entre factor_conversion (RF 2)."""
-    factor = _dec(insumo.factor_conversion or 1) if insumo is not None else Decimal("1")
-    costo = _dec(lote.costo_unitario)
-    return costo / factor if factor > 0 else costo
+    """Costo por unidad base: la convención única vive en inventario_service.costo_base_decimal()."""
+    return costo_base_decimal(lote, insumo)
 
 
 def _stock_vigente_por_insumo(db: Session, hoy: date) -> dict:
@@ -174,10 +204,27 @@ def listar_productos_disponibles(db: Session) -> dict:
             "max_porciones": maximo,
             "receta": [{"id_insumo": i, "cantidad": float(c)} for i, c in ingredientes],
         })
+    cerrado = corte_cerrado(db, hoy)
     return {
         "productos": resultado,
+        "categorias": categorias_de_caja(resultado),
+        # Caja muestra el aviso y deshabilita Cobrar si el corte de hoy ya se cerró
+        "corte_cerrado": cerrado,
+        "aviso_corte": MENSAJE_CORTE_CERRADO if cerrado else None,
         "stock_insumos": {str(i): float(stock.get(i, Decimal("0"))) for i in sorted(usados)},
     }
+
+
+# Orden de las pestañas de Caja para las categorías conocidas; las demás van después, por nombre
+ORDEN_CATEGORIAS = ("Bebidas calientes", "Bebidas frías", "Alimentos", "Panadería", "Repostería")
+
+
+def categorias_de_caja(productos: list) -> list:
+    """Pestañas de Caja: las categorías de los productos ACTIVOS (sin lista fija: una categoría
+    nueva, como Panadería o Repostería, aparece en cuanto tiene un producto activo)."""
+    presentes = {(p["categoria"] or "").strip() for p in productos if (p["categoria"] or "").strip()}
+    conocidas = [c for c in ORDEN_CATEGORIAS if c in presentes]
+    return conocidas + sorted(presentes - set(conocidas), key=str.lower)
 
 
 def validar_comanda(db: Session, items: list) -> dict:
@@ -258,10 +305,18 @@ def registrar_venta(db: Session, id_usuario: int, forma_pago: str, monto_recibid
         pedido[int(item["id_producto"])] += cantidad
     if not pedido:
         raise DatosInvalidos("La comanda está vacía.")
+    if max(pedido.values()) > CANTIDAD_VENTA_MAX:
+        raise DatosInvalidos(f"La cantidad de un producto no puede ser mayor a {CANTIDAD_VENTA_MAX} por venta.")
+    if forma == FORMA_EFECTIVO and monto_recibido is not None:
+        validar_numero(monto_recibido, "El monto recibido", MONTO_RECIBIDO_MAX, dinero=True)
 
     hoy = hoy_local()
 
     try:
+        # 0. Con el corte de hoy cerrado no se cobra (dentro de la transacción del cobro)
+        if corte_cerrado(db, hoy):
+            raise CobroBloqueadoPorCorte(MENSAJE_CORTE_CERRADO)
+
         # 1. Productos y total desde BD
         productos = {
             p.id_producto: p
@@ -273,6 +328,8 @@ def registrar_venta(db: Session, id_usuario: int, forma_pago: str, monto_recibid
                 raise DatosInvalidos(f"El producto {id_producto} no existe o no está disponible.")
 
         total = _dinero(sum(_dec(productos[i].precio_venta) * c for i, c in pedido.items()))
+        if total > Decimal(str(TOTAL_VENTA_MAX)):
+            raise DatosInvalidos(f"El total de la venta no puede ser mayor a ${TOTAL_VENTA_MAX:,.2f}. Divide la comanda.")
 
         # 2. Validación de pago
         if forma == FORMA_EFECTIVO:
@@ -374,7 +431,7 @@ def registrar_venta(db: Session, id_usuario: int, forma_pago: str, monto_recibid
                         id_detalle_venta=detalle.id_detalle,
                         id_lote=lote.id_lote,
                         cantidad_descontada=tomar,
-                        costo_aplicado=_dinero(tomar * _costo_base(lote, insumo)),
+                        costo_aplicado=_dinero(validar_dinero_calculado(tomar * _costo_base(lote, insumo), "El costo de los insumos")),
                     ))
                     db.add(MovimientoInventario(
                         id_insumo=r.id_insumo,
@@ -607,7 +664,8 @@ def _restituir(db: Session, venta: Venta, id_usuario: int, partes: list, hoy: da
             if costo_aplicado is not None:
                 costo_perdida = _dinero(costo_aplicado)
             elif lote is not None:
-                costo_perdida = _dinero(cantidad * _costo_base(lote, db.get(Insumo, id_insumo)))
+                costo_perdida = _dinero(validar_dinero_calculado(cantidad * _costo_base(lote, db.get(Insumo, id_insumo)),
+                                                                 "El costo de la merma por devolución"))
             else:
                 costo_perdida = Decimal("0.00")
             if lote is not None and _dec(lote.cantidad_disponible) > 0:
@@ -798,6 +856,10 @@ class CorteYaCerrado(ErrorVenta):
     """El corte de ese día ya se cerró."""
 
 
+class CorteNoCerrado(ErrorVenta):
+    """Se pidió reabrir un corte que no está cerrado."""
+
+
 def calcular_corte(db: Session, fecha: date) -> dict:
     """
     Efectivo esperado del día (fecha del negocio, por fecha de la venta):
@@ -809,7 +871,9 @@ def calcular_corte(db: Session, fecha: date) -> dict:
                       if (v.estado or "").lower() == ESTADO_CANCELADA), Decimal("0"))
     devoluciones = sum((_dec(v.total_devuelto or 0) for v in ventas), Decimal("0"))
     otras = db.scalars(_consulta_ventas(fecha).where(Venta.forma_pago != FORMA_EFECTIVO)).all()
-    cierre = db.scalars(select(CorteCaja).where(CorteCaja.fecha_corte == fecha).order_by(CorteCaja.id_corte.desc())).first()
+    cierre = _cierre_vigente(db, fecha)
+    reaperturas = db.scalar(select(func.count(CorteCaja.id_corte)).where(
+        CorteCaja.fecha_corte == fecha, CorteCaja.estado == CORTE_REABIERTO)) or 0
     datos = {
         "fecha": str(fecha),
         "tickets_efectivo": len(ventas),
@@ -819,6 +883,7 @@ def calcular_corte(db: Session, fecha: date) -> dict:
         "efectivo_esperado": float(_dinero(brutas - canceladas - devoluciones)),
         "ventas_tarjeta_netas": float(_dinero(sum((total_neto(v) for v in otras), Decimal("0")))),
         "cerrado": None,
+        "reaperturas": int(reaperturas),   # veces que el Administrador reabrió el corte de ese día
     }
     if cierre is not None:
         responsable = db.get(Usuario, cierre.id_usuario)
@@ -837,6 +902,7 @@ def cerrar_corte(db: Session, fecha: date, id_usuario: int, efectivo_fisico) -> 
     """Guarda el corte del día con el efectivo contado y la diferencia; uno por día. Bitácora incluida."""
     if fecha > hoy_local():
         raise DatosInvalidos("No se puede cerrar el corte de un día que aún no llega.")
+    validar_numero(efectivo_fisico, "El efectivo contado", EFECTIVO_CORTE_MAX, dinero=True)
     fisico = _dinero(efectivo_fisico)
     if fisico < 0:
         raise DatosInvalidos("El efectivo contado no puede ser negativo.")
@@ -856,13 +922,38 @@ def cerrar_corte(db: Session, fecha: date, id_usuario: int, efectivo_fisico) -> 
             efectivo_esperado=esperado,
             efectivo_fisico=fisico,
             diferencia=diferencia,
-            estado="cerrado",
+            estado=CORTE_CERRADO,
             fecha_inicio=rango_utc(fecha)[0],
             fecha_cierre=ahora,
         ))
         registrar_bitacora(
             db, id_usuario, "CORTE_CAJA",
             f"Corte del {fecha:%d/%m/%Y} · Esperado ${esperado:.2f} · Contado ${fisico:.2f} · Diferencia ${diferencia:.2f}",
+        )
+        db.commit()
+        return calcular_corte(db, fecha)
+    except Exception:
+        db.rollback()
+        raise
+
+
+def reabrir_corte(db: Session, fecha: date, id_usuario: int) -> dict:
+    """
+    Solo Administrador. El cierre vigente del día queda como "reabierto" (se conserva para la
+    auditoría, con sus montos) y se registra en la bitácora. Desde ese momento Caja vuelve a
+    cobrar ese día y el siguiente cierre recalcula con todas las ventas del día.
+    """
+    _validar_admin(db, id_usuario, "reabrir el corte de caja")
+    try:
+        cierre = _cierre_vigente(db, fecha)
+        if cierre is None:
+            raise CorteNoCerrado(f"El corte del {fecha:%d/%m/%Y} no está cerrado; no hay nada que reabrir.")
+        cierre.estado = CORTE_REABIERTO
+        registrar_bitacora(
+            db, id_usuario, "CORTE_REABIERTO",
+            f"Corte del {fecha:%d/%m/%Y} reabierto (cierre #{cierre.id_corte}: esperado ${_dec(cierre.efectivo_esperado):.2f}, "
+            f"contado ${_dec(cierre.efectivo_fisico):.2f}, diferencia ${_dec(cierre.diferencia):.2f}). "
+            "Se puede volver a cobrar ese día; el próximo cierre recalcula con todas las ventas.",
         )
         db.commit()
         return calcular_corte(db, fecha)

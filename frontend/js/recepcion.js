@@ -50,13 +50,38 @@ function actualizarUnidadPorDefecto() {
   const ins = catalogosInsumos.find(i => i.id_insumo === idSel);
   if (!ins) return;
 
+  // SOLO las unidades válidas del insumo (las calcula el backend: unidad de compra con su
+  // factor, múltiplo de la base y la base). La primera, la unidad de compra, queda elegida.
   const selUnidad = document.getElementById("rec-unidad");
-  const u = ins.unidad_medida.toLowerCase();
-  if (u === "g") selUnidad.value = "kg";
-  else if (u === "ml") selUnidad.value = "L";
-  else selUnidad.value = "unidades";
+  selUnidad.innerHTML = unidadesDeInsumo(ins).map(u =>
+    `<option value="${escaparHtml(u.unidad)}">${escaparHtml(textoUnidad(u, ins.unidad_medida))}</option>`
+  ).join("");
+  selUnidad.value = unidadesDeInsumo(ins)[0].unidad;
 
   document.getElementById("rec-caducidad").required = Boolean(ins.es_perecedero);
+  actualizarEtiquetaCosto(ins);
+}
+
+function unidadesDeInsumo(ins) {
+  if (Array.isArray(ins.unidades) && ins.unidades.length) return ins.unidades;
+  return [{ unidad: ins.unidad_medida, factor: 1 }];   // catálogo sin la lista: solo la base
+}
+
+// "cja (1 cja = 50 pza)", "kg (1 kg = 1000 g)", "ml (unidad base)"
+function textoUnidad(u, base) {
+  if (Number(u.factor) === 1 && u.unidad.toLowerCase() === String(base).toLowerCase()) return `${u.unidad} (unidad base)`;
+  return `${u.unidad} (1 ${u.unidad} = ${Number(u.factor)} ${base})`;
+}
+
+// El costo se captura SIEMPRE por unidad de compra del catálogo (ej. $22 por L), como en la
+// factura; el backend lo divide entre factor_conversion para el costo por unidad base.
+function actualizarEtiquetaCosto(ins) {
+  const unidad = ins.unidad_compra || ins.unidad_medida;
+  const factor = Number(ins.factor_conversion || 1);
+  document.getElementById("rec-costo-unidad").textContent = unidad;
+  document.getElementById("rec-costo").placeholder = factor !== 1
+    ? `Ej: 22.00 por ${unidad} (1 ${unidad} = ${factor} ${ins.unidad_medida})`
+    : `Ej: 22.00 por ${unidad}`;
 }
 
 async function cargarTablaLotes() {
@@ -94,9 +119,10 @@ function normalizarLote(texto) {
   return String(texto || "").trim().toUpperCase();
 }
 
-// Acepta lo que se pegue (ej. "FAC-1045") y deja solo los dígitos, máximo 8
-function soloDigitosFactura(texto) {
-  return String(texto || "").replace(/^\s*FAC-/i, "").replace(/\D/g, "").slice(0, 8);
+// Nota de recepción (opcional): texto libre corto; vacía -> null (mismas reglas que el backend)
+const LARGO_MAX_NOTA = 30;
+function normalizarNota(texto) {
+  return String(texto || "").trim().split(/\s+/).filter(Boolean).join(" ");
 }
 
 document.addEventListener("DOMContentLoaded", () => {
@@ -104,12 +130,6 @@ document.addEventListener("DOMContentLoaded", () => {
   cargarTablaLotes();
 
   document.getElementById("rec-insumo").addEventListener("change", actualizarUnidadPorDefecto);
-
-  // El input de factura solo acepta dígitos; el prefijo "FAC-" es fijo en pantalla
-  const inputFactura = document.getElementById("rec-factura");
-  inputFactura.addEventListener("input", () => {
-    inputFactura.value = soloDigitosFactura(inputFactura.value);
-  });
 
   document.getElementById("form-recepcion").addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -122,9 +142,9 @@ document.addEventListener("DOMContentLoaded", () => {
       return;
     }
 
-    const digitos = soloDigitosFactura(document.getElementById("rec-factura").value);
-    if (!/^\d{3,8}$/.test(digitos)) {
-      mostrarMensajeRecepcion("El número de factura debe tener de 3 a 8 dígitos (ej. FAC-1045).", true);
+    const nota = normalizarNota(document.getElementById("rec-factura").value);
+    if (nota.length > LARGO_MAX_NOTA) {
+      mostrarMensajeRecepcion(`La nota de recepción admite como máximo ${LARGO_MAX_NOTA} caracteres.`, true);
       return;
     }
 
@@ -136,7 +156,7 @@ document.addEventListener("DOMContentLoaded", () => {
       costo_unitario: parseFloat(document.getElementById("rec-costo").value),
       caducidad: cadVal || null,
       codigo_lote: codigoLote,
-      numero_factura: `FAC-${digitos}`
+      numero_factura: nota || null
     };
 
     try {

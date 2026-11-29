@@ -181,6 +181,7 @@
               <option value="ml">ml (Mililitros)</option>
               <option value="pza">pza (Piezas)</option>
             </select>
+            <small id="insumo-u-base-ayuda" class="modal-nota" style="display:none; margin-top:4px;">No se puede cambiar: el insumo ya tiene lotes, recetas o movimientos en esta unidad. Para otra unidad, crea un insumo nuevo.</small>
           </div>
           <div class="campo">
             <label for="insumo-u-compra">Unidad de compra</label>
@@ -216,6 +217,8 @@
     </div>
   </div>
 
+  <!-- Solo existe si la página la sirve FastAPI: config.js usa entonces el mismo origen -->
+  <script src="servidor-api.js"></script>
   <script src="js/config.js"></script>
 
   <script src="js/menu.js"></script>

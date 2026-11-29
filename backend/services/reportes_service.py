@@ -18,16 +18,14 @@ from services.errores import DatosInvalidos, ErrorInterno
 from services.reportes_export import (
     cantidades_por_unidad, dinero, fecha_dmy, generar_csv, generar_pdf, meta_reporte, nombre_archivo, numero,
 )
+from services.inventario_service import costo_por_unidad_base
 from services.tiempo import ahora_local, formato_local, hoy_local, rango_utc
 from services.venta_service import ESTADOS_ANULADOS, TIPO_DEVOLUCION_A_MERMA, TIPO_ENTRADA_DEVOLUCION, deducciones
 
 
 def _costo_base_lote(lote: Optional[LoteInsumo], insumo: Optional[Insumo]) -> float:
-    """costo_unitario del lote es por unidad de compra; se divide entre factor_conversion."""
-    if lote is None:
-        return 0.0
-    factor = float(insumo.factor_conversion or 1) if insumo is not None else 1.0
-    return float(lote.costo_unitario) / factor if factor > 0 else float(lote.costo_unitario)
+    """Costo por unidad base (convención única: inventario_service.costo_base_decimal)."""
+    return costo_por_unidad_base(lote, insumo)
 
 
 def construir_datos_reporte(tipo: str, fecha_inicio: date, fecha_fin: date, db: Session) -> dict:

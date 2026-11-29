@@ -33,6 +33,7 @@ function abrirModalNuevo() {
   document.getElementById("insumo-u-base").value = "g";
   document.getElementById("insumo-u-compra").value = "kg";
   document.getElementById("insumo-factor").value = 1000;
+  bloquearUnidadBase(false);
   document.getElementById("error-modal-insumo").style.display = "none";
   actualizarPreviewConversion();
   abrirModal("modal-insumo");
@@ -51,9 +52,16 @@ function abrirModalEditar(id) {
   document.getElementById("insumo-u-base").value = ins.unidad_medida;
   document.getElementById("insumo-u-compra").value = ins.unidad_compra;
   document.getElementById("insumo-factor").value = ins.factor_conversion;
+  // Con lotes, recetas o movimientos la unidad base queda fija (el backend también lo rechaza)
+  bloquearUnidadBase(Boolean(ins.en_uso));
   document.getElementById("error-modal-insumo").style.display = "none";
   actualizarPreviewConversion();
   abrirModal("modal-insumo");
+}
+
+function bloquearUnidadBase(bloquear) {
+  document.getElementById("insumo-u-base").disabled = bloquear;
+  document.getElementById("insumo-u-base-ayuda").style.display = bloquear ? "block" : "none";
 }
 
 function mostrarMensajeInsumos(texto, esError = false) {
@@ -86,24 +94,47 @@ function cambiarEstadoInsumo(id, estado) {
   }, "No se pudo cambiar el estado del insumo.");
 }
 
-// Desactivar pide confirmación (RF 14); Activar se aplica directo
+// Usado en productos activos: no se puede eliminar NI desactivar. El diálogo solo informa
+// qué productos lo usan y qué hacer primero (no ofrece Desactivar, que también está bloqueado).
+function productosQueLoUsan(ins) {
+  return ins.usado_en_productos_activos || [];
+}
+
+function informarBloqueadoPorProductos(ins, accion) {
+  const usados = productosQueLoUsan(ins);
+  mostrarConfirmacion({
+    titulo: `No se puede ${accion} «${ins.nombre}»`,
+    mensaje: `Se usa en ${usados.length === 1 ? "el producto activo" : "los productos activos"}: ${usados.join(", ")}. ` +
+             "Primero desactiva esos productos o cambia sus recetas.",
+    textoCancelar: "Entendido",
+    soloInformar: true,
+  });
+}
+
+// Desactivar pide confirmación (RF 14); Activar se aplica directo. No es irreversible.
 function confirmarDesactivarInsumo(id) {
   const ins = listaInsumos.find(i => i.id_insumo === id);
   if (!ins) return;
-  const usados = ins.usado_en_productos_activos || [];
-  const nota = usados.length
-    ? `Se usa en productos activos (${usados.join(", ")}): primero desactiva o cambia esas recetas.`
-    : "Dejará de aparecer en Recepción y al armar recetas; su historial y reportes se conservan.";
+  if (productosQueLoUsan(ins).length) {
+    informarBloqueadoPorProductos(ins, "desactivar");
+    return;
+  }
   mostrarConfirmacion({
     titulo: `¿Desactivar «${ins.nombre}»?`,
-    mensaje: `${nota} ¿Deseas continuar?`,
+    mensaje: "Dejará de aparecer en Recepción y al armar recetas; su historial y reportes se conservan. ¿Deseas continuar?",
     textoConfirmar: "Sí, desactivar",
+    nota: "Puedes volver a activarlo cuando quieras.",
     onConfirmar: () => cambiarEstadoInsumo(id, "Inactivo"),
   });
 }
 
-// No se puede eliminar (tiene historial): el mismo diálogo explica por qué y ofrece Desactivar
+// No se puede eliminar (tiene historial): el mismo diálogo explica por qué y ofrece Desactivar,
+// salvo que lo usen productos activos (entonces Desactivar también está bloqueado)
 function explicarNoEliminarInsumo(ins) {
+  if (productosQueLoUsan(ins).length) {
+    informarBloqueadoPorProductos(ins, "eliminar");
+    return;
+  }
   const activo = ins.estado === "Activo";
   mostrarConfirmacion({
     titulo: `No se puede eliminar «${ins.nombre}»`,
@@ -127,6 +158,7 @@ function confirmarEliminarInsumo(id) {
     titulo: `¿Eliminar «${ins.nombre}»?`,
     mensaje: "No tiene recetas, lotes ni movimientos, así que se borrará del catálogo de forma permanente. ¿Deseas continuar?",
     textoConfirmar: "Sí, eliminar insumo",
+    irreversible: true,
     onConfirmar: () => enviarAccionInsumo(`${API_INSUMOS}/${id}`, { method: "DELETE" }, "No se pudo eliminar el insumo."),
   });
 }

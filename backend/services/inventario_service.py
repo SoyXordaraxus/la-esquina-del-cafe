@@ -27,6 +27,7 @@ from services.bitacora import registrar_bitacora
 from services.contrasenas import verificar
 from services.errores import Conflicto, DatosInvalidos, NoAutorizado, NoEncontrado
 from services.estados import LOTE_AGOTADO, LOTE_CADUCADO, LOTE_VIGENTE
+from services.limites import CANTIDAD_LOTE_MAX, COSTO_UNITARIO_MAX, validar_dinero_calculado, validar_numero
 from services.tiempo import formato_local, hoy_local
 
 
@@ -110,9 +111,9 @@ def sincronizar_caducidades(db: Session, hoy: Optional[date] = None) -> int:
 # =====================================================================
 # Recepción de mercancía (RF 2, RF 4, RF 4.1, RF 18)
 # =====================================================================
-# RF 18: número de factura con formato fijo "FAC-" + 3 a 8 dígitos (FAC-1045, FAC-45425).
-# Solo se valida en lotes nuevos; los lotes ya guardados con otro formato se conservan.
-PATRON_FACTURA = re.compile(r"^FAC-\d{3,8}$")
+# Nota de recepción (opcional): RF 4 no la pide; se conserva en lote_insumo.numero_factura
+# porque el Diseño v2.1 define ese campo. Texto libre corto, sin repetirse para el mismo insumo.
+LARGO_MAX_NOTA = 30
 # RF 4: código de lote del proveedor: letras, números y guiones, de 3 a 30 caracteres.
 PATRON_LOTE = re.compile(r"^[A-Z0-9-]{3,30}$")
 
@@ -126,12 +127,15 @@ MOTIVOS_MERMA = ("Caducidad", "Derrame", "Error de preparación", "Daño en empa
 LIMITE_MERMA_SIN_AUTORIZACION = 100.00   # MXN
 
 
-def normalizar_factura(texto: Optional[str]) -> str:
-    valor = (texto or "").strip().upper()
+def normalizar_nota(texto: Optional[str]) -> Optional[str]:
+    """Nota de recepción opcional: None si viene vacía; espacios internos colapsados; máx. 30 caracteres."""
+    valor = " ".join((texto or "").split())
     if not valor:
-        raise DatosInvalidos("El número de factura es obligatorio (formato FAC-1045).")
-    if not PATRON_FACTURA.fullmatch(valor):
-        raise DatosInvalidos("El número de factura debe tener el formato FAC- seguido de 3 a 8 dígitos (ej. FAC-1045).")
+        return None
+    if len(valor) > LARGO_MAX_NOTA:
+        raise DatosInvalidos(f"La nota de recepción admite como máximo {LARGO_MAX_NOTA} caracteres.")
+    if any(not ch.isprintable() for ch in valor):
+        raise DatosInvalidos("La nota de recepción solo admite texto (sin caracteres de control).")
     return valor
 
 
@@ -144,31 +148,78 @@ def normalizar_lote(texto: Optional[str]) -> str:
     return valor
 
 
+# Múltiplos fijos de las unidades base de masa y volumen (1 kg = 1000 g, 1 L = 1000 ml)
+_MULTIPLOS = {"g": ("kg", 1000.0), "ml": ("L", 1000.0), "kg": ("g", 0.001), "l": ("ml", 0.001)}
+
+
+def _clave_unidad(unidad: Optional[str]) -> str:
+    return (unidad or "").strip().lower()
+
+
+def unidades_validas(insumo: Insumo) -> List[dict]:
+    """
+    Unidades en que se puede recibir un insumo, con su factor a la unidad base (RF 2, RF 4):
+      - su unidad de compra del catálogo (cja, paq, kg, L...) con factor_conversion,
+      - el múltiplo de la unidad base (g <-> kg, ml <-> L),
+      - la unidad base.
+    Es la única fuente: la usan convertir_a_unidad_base() y el selector de recepcion.js.
+    """
+    base = (insumo.unidad_medida or "").strip()
+    unidades: List[dict] = []
+
+    def agregar(unidad: str, factor: float) -> None:
+        if unidad and factor > 0 and _clave_unidad(unidad) not in {_clave_unidad(u["unidad"]) for u in unidades}:
+            unidades.append({"unidad": unidad, "factor": factor})
+
+    compra = (insumo.unidad_compra or "").strip()
+    multiplo = _MULTIPLOS.get(_clave_unidad(base))
+    if compra and _clave_unidad(compra) != _clave_unidad(base):
+        # Si la unidad de compra es el múltiplo físico (kg, L) manda la equivalencia física
+        if multiplo and _clave_unidad(compra) == _clave_unidad(multiplo[0]):
+            agregar(multiplo[0], multiplo[1])
+        else:
+            agregar(compra, float(insumo.factor_conversion or 0))
+    if multiplo:
+        agregar(multiplo[0], multiplo[1])
+    agregar(base, 1.0)
+    return unidades
+
+
 def convertir_a_unidad_base(cantidad: float, unidad_compra: str, insumo: Insumo) -> float:
-    """RF 2 / RF 4: cantidad en unidad de compra -> unidad base (1 kg = 1000 g, 1 L = 1000 ml, paq/cja con su factor)."""
-    u_comp = (unidad_compra or "").strip().lower()
-    u_base = (insumo.unidad_medida or "").strip().lower()
-
-    if u_comp == u_base:
-        return cantidad
-    if u_comp == "kg" and u_base in ("g", "gr", "gramos"):
-        return cantidad * 1000.0
-    if u_comp in ("g", "gr", "gramos") and u_base == "kg":
-        return cantidad / 1000.0
-    if u_comp in ("l", "lt", "litros") and u_base in ("ml", "mililitros"):
-        return cantidad * 1000.0
-    if u_comp in ("ml", "mililitros") and u_base in ("l", "lt", "litros"):
-        return cantidad / 1000.0
-    # Unidad de compra configurada en el catálogo (cja, paq, etc.)
-    if u_comp == (insumo.unidad_compra or "").strip().lower() and float(insumo.factor_conversion or 0) > 0:
-        return cantidad * float(insumo.factor_conversion)
-    return cantidad
+    """
+    RF 2 / RF 4: cantidad recibida -> unidad base. Solo acepta las unidades de
+    unidades_validas(); cualquier otra (p. ej. kg para la leche, que va en ml) se rechaza
+    con 400 en vez de guardar la cantidad sin convertir.
+    """
+    clave = _clave_unidad(unidad_compra)
+    validas = unidades_validas(insumo)
+    for u in validas:
+        if _clave_unidad(u["unidad"]) == clave:
+            return cantidad * u["factor"]
+    lista = ", ".join(u["unidad"] for u in validas)
+    raise DatosInvalidos(
+        f"La unidad «{(unidad_compra or '').strip() or '(vacía)'}» no es válida para «{insumo.nombre}». "
+        f"Usa una de estas: {lista}."
+    )
 
 
-def costo_por_unidad_base(lote: LoteInsumo, insumo: Optional[Insumo]) -> float:
-    """costo_unitario del lote es por unidad de compra; se divide entre factor_conversion."""
-    factor = float(insumo.factor_conversion or 1) if insumo is not None else 1.0
-    return float(lote.costo_unitario) / factor if factor > 0 else float(lote.costo_unitario)
+def costo_base_decimal(lote: Optional[LoteInsumo], insumo: Optional[Insumo]) -> Decimal:
+    """
+    Convención ÚNICA del costo (RF 2, RF 4): lote.costo_unitario es el precio por UNIDAD DE
+    COMPRA del catálogo del insumo (lo que dice la factura: $22 por L, $90 por cja), y el
+    costo por unidad base es costo_unitario / factor_conversion ($22/L -> $0.022 por ml).
+    La usan Recepción, PEPS (costo_aplicado de las ventas), mermas, devoluciones y reportes.
+    """
+    if lote is None:
+        return Decimal("0")
+    costo = _dec(lote.costo_unitario)
+    factor = _dec(insumo.factor_conversion or 1) if insumo is not None else Decimal("1")
+    return costo / factor if factor > 0 else costo
+
+
+def costo_por_unidad_base(lote: Optional[LoteInsumo], insumo: Optional[Insumo]) -> float:
+    """costo_base_decimal() como float (pantallas y reportes)."""
+    return float(costo_base_decimal(lote, insumo))
 
 
 def catalogos_recepcion(db: Session) -> dict:
@@ -184,6 +235,7 @@ def catalogos_recepcion(db: Session) -> dict:
                 "unidad_compra": i.unidad_compra,
                 "factor_conversion": float(i.factor_conversion or 1),
                 "es_perecedero": i.es_perecedero,
+                "unidades": unidades_validas(i),
             }
             for i in insumos
         ],
@@ -201,21 +253,31 @@ def registrar_entrada_lote(db: Session, id_usuario: int, id_insumo: int, codigo_
             raise NoEncontrado("El insumo seleccionado no existe.")
         if (insumo.estado or "Activo").strip().lower() != "activo":
             raise Conflicto(f"El insumo «{insumo.nombre}» está inactivo. Actívalo en Insumos para poder recibir lotes.")
+        validar_numero(cantidad_ingresada, "La cantidad recibida", CANTIDAD_LOTE_MAX)
         if cantidad_ingresada <= 0:
             raise DatosInvalidos("La cantidad recibida debe ser mayor a 0.")
+        validar_numero(costo_unitario, "El costo por unidad de compra", COSTO_UNITARIO_MAX, dinero=True)
+        if costo_unitario < 0:
+            raise DatosInvalidos("El costo por unidad de compra no puede ser negativo.")
+        # Proveedor opcional; si se indica debe existir (SQLite no revisa la llave foránea
+        # y MySQL la rechazaría con un error de integridad)
+        if id_proveedor is not None and db.get(Proveedor, id_proveedor) is None:
+            raise DatosInvalidos("El proveedor seleccionado no existe. Elige uno de la lista o deja «Sin proveedor».")
         if insumo.es_perecedero and not caducidad:
             raise DatosInvalidos("Este insumo es perecedero y requiere fecha de caducidad.")
         # RF 4.1: la fecha de caducidad debe ser >= fecha actual
         if caducidad and caducidad < hoy_local():
             raise DatosInvalidos("La fecha de caducidad no puede ser anterior a hoy.")
 
-        factura = normalizar_factura(numero_factura)
-        repetida = db.query(LoteInsumo.id_lote).filter(
-            LoteInsumo.id_insumo == insumo.id_insumo,
-            func.upper(func.trim(LoteInsumo.numero_factura)) == factura,
-        ).first()
-        if repetida:
-            raise Conflicto("Esa factura ya fue registrada para este insumo.")
+        nota = normalizar_nota(numero_factura)
+        if nota is not None:
+            # Se compara en Python (casefold + espacios colapsados): UPPER() de SQLite no
+            # convierte acentos y "Remisión" no chocaría con "REMISIÓN".
+            existentes = db.query(LoteInsumo.numero_factura).filter(
+                LoteInsumo.id_insumo == insumo.id_insumo, LoteInsumo.numero_factura.isnot(None),
+            ).all()
+            if any(" ".join(n.split()).casefold() == nota.casefold() for (n,) in existentes):
+                raise Conflicto(f"La nota de recepción «{nota}» ya está registrada para «{insumo.nombre}».")
 
         codigo = normalizar_lote(codigo_lote)
         lote_repetido = db.query(LoteInsumo.id_lote).filter(
@@ -226,6 +288,11 @@ def registrar_entrada_lote(db: Session, id_usuario: int, id_insumo: int, codigo_
             raise Conflicto(f"El lote {codigo} ya está registrado para «{insumo.nombre}». Revisa el código del lote.")
 
         cantidad_convertida = convertir_a_unidad_base(cantidad_ingresada, unidad_compra, insumo)
+        if cantidad_convertida > CANTIDAD_LOTE_MAX:
+            raise DatosInvalidos(
+                f"La cantidad recibida equivale a {cantidad_convertida:,.0f} {insumo.unidad_medida}; el máximo por lote es "
+                f"{CANTIDAD_LOTE_MAX:,} {insumo.unidad_medida}. Regístrala en varios lotes."
+            )
         nuevo_lote = LoteInsumo(
             id_insumo=insumo.id_insumo,
             codigo_lote=codigo,
@@ -234,7 +301,7 @@ def registrar_entrada_lote(db: Session, id_usuario: int, id_insumo: int, codigo_
             cantidad_disponible=cantidad_convertida,
             costo_unitario=costo_unitario,
             caducidad=caducidad,
-            numero_factura=factura,
+            numero_factura=nota,
             estado=LOTE_VIGENTE,
         )
         db.add(nuevo_lote)
@@ -245,10 +312,11 @@ def registrar_entrada_lote(db: Session, id_usuario: int, id_insumo: int, codigo_
             id_usuario=id_usuario,
             tipo_movimiento="Entrada",
             cantidad=cantidad_convertida,
-            motivo=f"Recepción del lote {codigo} (#{nuevo_lote.id_lote}) - Factura: {factura}",
+            motivo=f"Recepción del lote {codigo} (#{nuevo_lote.id_lote})" + (f" - Nota: {nota}" if nota else ""),
         ))
         registrar_bitacora(db, id_usuario, "ENTRADA_INSUMO",
-                           f"{insumo.nombre} · +{cantidad_convertida:g} {insumo.unidad_medida} · Lote {codigo} · Factura {factura}")
+                           f"{insumo.nombre} · +{cantidad_convertida:g} {insumo.unidad_medida} · Lote {codigo}"
+                           + (f" · Nota {nota}" if nota else ""))
         db.commit()
         db.refresh(nuevo_lote)
         return {
@@ -392,10 +460,12 @@ def _calcular_merma(db: Session, id_lote: int, cantidad: float, bloquear: bool =
     lote = (consulta.with_for_update() if bloquear else consulta).first()
     if not lote:
         raise NoEncontrado("Lote no encontrado.")
+    validar_numero(cantidad, "La cantidad", CANTIDAD_LOTE_MAX)
     if cantidad <= 0 or cantidad > float(lote.cantidad_disponible):
         raise DatosInvalidos("Cantidad inválida o mayor al saldo disponible del lote.")
     ins = db.query(Insumo).filter(Insumo.id_insumo == lote.id_insumo).first()
     costo = round(costo_por_unidad_base(lote, ins) * cantidad, 2)
+    validar_dinero_calculado(costo, "El costo de la merma")
     return lote, ins, costo
 
 
@@ -461,7 +531,11 @@ def registrar_merma(db: Session, usuario: Usuario, id_lote: int, cantidad: float
                            f"{ins.nombre if ins else 'Insumo'} · -{cantidad:g} {ins.unidad_medida if ins else ''} · "
                            f"Lote {lote.codigo_lote} · {motivo}")
         db.commit()
-        return {"mensaje": "Merma registrada y descontada del lote.", "costo_perdida": costo_perdida}
+        respuesta = {"mensaje": "Merma registrada y descontada del lote."}
+        # RF 11.2: el monto de la pérdida solo viaja al Administrador (el Cajero no ve costos)
+        if es_administrador(usuario):
+            respuesta["costo_perdida"] = costo_perdida
+        return respuesta
     except Exception:
         db.rollback()
         raise
