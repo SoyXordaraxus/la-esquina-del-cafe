@@ -2,7 +2,7 @@ import logging
 from pathlib import Path
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from database import SessionLocal, engine
@@ -107,6 +107,15 @@ def respaldo_al_cerrar():
 @app.get("/", include_in_schema=False)
 def raiz():
     return RedirectResponse(url="/login.html")
+
+
+# Marca para config.js: si este archivo existe, la página la sirvió FastAPI y el API está en
+# el mismo origen (sin importar PUERTO). Con file:// o un servidor estático externo no existe
+# y config.js usa PUERTO_API. Va antes del mount del frontend para que no lo tape.
+@app.get("/servidor-api.js", include_in_schema=False)
+def marca_servidor_api():
+    return Response("window.SERVIDO_POR_FASTAPI = true;\n", media_type="application/javascript",
+                    headers={"Cache-Control": "no-cache"})
 
 
 # Servir frontend estático desde http://127.0.0.1:8000/login.html (Fig. 6).

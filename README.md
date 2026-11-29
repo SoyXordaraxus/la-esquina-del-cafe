@@ -379,7 +379,7 @@ En Windows se escriben en `.env` (ver `.env.ejemplo`); en Linux/macOS se exporta
 | `SESION_HORAS` | Horas que dura una sesión antes de pedir login otra vez. | `12` | `8` |
 | `HORA_RESPALDO` | Hora del respaldo diario (`HH:MM`, hora del negocio). Si el equipo está apagado a esa hora, el respaldo se hace al arrancar. Un valor inválido usa 23:00. | `23:00` | `22:30` |
 | `RUTA_RESPALDO_EXTERNO` | Carpeta de la unidad externa donde se copia cada respaldo, con retención de 30 días. **La carpeta debe existir**: no se crea sola, para no escribir en el disco interno cuando la USB no está conectada. Si no está definida o no está disponible, el respaldo queda solo en local y se registra un aviso. | sin definir | `E:\RespaldosCafe` · `/media/usb/respaldos` |
-| `PUERTO` | Puerto del servidor (`iniciar.bat` e `iniciar.sh`). | `8000` | `8001` |
+| `PUERTO` | Puerto del servidor (`iniciar.bat` e `iniciar.sh`). Las páginas servidas por el sistema llaman al API en su mismo origen, así que funciona con cualquier puerto; el 8000 fijo de `config.js` solo se usa al abrir el HTML con doble clic (`file://`) o con un servidor estático externo. | `8000` | `8080` |
 | `HOST` | Interfaz donde escucha el servidor (solo `iniciar.bat`; `iniciar.sh` usa `0.0.0.0`). Con `0.0.0.0` se puede entrar desde otros equipos de la red. | `127.0.0.1` | `0.0.0.0` |
 
 ---
@@ -519,6 +519,7 @@ se prueban con Node si está instalado (si no, esas comprobaciones se omiten).
 | `prueba_migraciones.py` | Migraciones sobre una base con el esquema anterior: idempotentes y el sistema funciona después. |
 | `prueba_nota_recepcion.py` | Nota de recepción opcional (antes factura `FAC-####`): texto libre de hasta 30 caracteres, única por insumo si se captura; ayuda bajo el campo Lote. |
 | `prueba_panel_acciones.py` | Botones de acciones del panel principal y badges. |
+| `prueba_puerto_api.py` | `config.js` usa el mismo origen cuando la página la sirve FastAPI (marca `/servidor-api.js`), con cualquier `PUERTO`; el 8000 fijo solo para `file://` y servidores estáticos externos. |
 | `prueba_reiniciar.py` | `preparar.py reiniciar` sobre una base con datos viejos: pide SI, respaldo previo, seed nuevo (Panqué y sus 4 insumos, sin insumos duplicados) y no borra respaldos existentes. |
 | `prueba_reportes.py` | Reportes PDF y CSV de ventas, consumo y mermas (RF 12). |
 | `prueba_respaldos.py` | Respaldo diario programado, recuperación al arrancar, sin duplicados, unidad externa, retención de 30 días, folio y endpoint de estado (RF 21). |

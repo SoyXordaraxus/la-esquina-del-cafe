@@ -2,10 +2,16 @@
    config.js - Dirección única del API (cargar ANTES que cualquier otro script)
    La Esquina del Café
    ========================================================= */
+// Puerto del API SOLO para file:// y servidores estáticos externos (Live Server, etc.).
+// Cuando la página la sirve FastAPI (cualquier PUERTO, proxy o Codespaces) se usa su origen.
 const PUERTO_API = "8000";
 
 const API_BASE = (() => {
   const { protocol, hostname, port, origin } = window.location;
+
+  // Servida por FastAPI: /servidor-api.js (lo responde main.py) puso esta marca. El API es
+  // el mismo origen aunque el servidor corra con PUERTO=8080 o detrás de un proxy.
+  if (window.SERVIDO_POR_FASTAPI === true) return origin;
 
   // HTML abierto con doble clic (file://): backend local
   if (protocol === "file:") return `http://127.0.0.1:${PUERTO_API}`;
