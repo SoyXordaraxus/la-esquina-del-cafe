@@ -316,6 +316,8 @@ de Caja (con detalle y consumo PEPS).
 
 **Administradores:** un Administrador no puede desactivar su propia cuenta ni quitarse el rol, y
 siempre debe quedar al menos un Administrador activo (el sistema lo rechaza con un mensaje).
+El nombre de usuario no puede contener «@» (se confundiría con un correo al iniciar sesión) y el
+rol solo puede ser Administrador o Cajero.
 
 **Recuperar contraseña:** en el login, "¿Olvidaste tu contraseña?" pide el usuario o correo,
 el **código maestro** del establecimiento y la nueva contraseña (alfanumérica, mínimo 8
@@ -537,6 +539,7 @@ se prueban con Node si está instalado (si no, esas comprobaciones se omiten).
 | `prueba_unidades_selectores.py` | Unidad base visible en los selectores de insumo de recetas, recepción y mermas. |
 | `prueba_usuarios_admin.py` | Un Administrador no puede desactivarse ni quitarse el rol y nunca quedan 0 Administradores activos (400); `usuarios.js` lo bloquea; flujo del formulario: contraseña con símbolo → mensaje, sin símbolo → guarda. |
 | `prueba_usuarios_correo.py` | Correo de usuario opcional y único si se captura. |
+| `prueba_usuarios_nombre_rol.py` | Nombre de usuario sin «@» (no igual al correo de otra cuenta), correo distinto del nombre de usuario de otra cuenta y rol solo Administrador o Cajero (400/409); mismas reglas en `usuarios.js`. |
 | `prueba_xss_semaforo.py` | `semaforo.js` escapa nombre, categoría, código, unidad y etiquetas (tarjetas, filtros y modal); un insumo `<img src=x onerror=...>` no genera etiquetas ni atributos. |
 | `prueba_zona_horaria.py` | Una venta a las 23:30 hora de México cuenta en ese día aunque en UTC ya sea el siguiente. |
 

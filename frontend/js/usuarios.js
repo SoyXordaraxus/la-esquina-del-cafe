@@ -44,6 +44,11 @@ function motivoBloqueoAdmin(u, rol, estado) {
 // Mismas reglas que el backend (RF 1.1); devuelve el primer problema o null
 function validarFormularioUsuario(payload, idEditando) {
   if (!payload.nombre_usuario) return "El nombre de usuario es obligatorio.";
+  const anterior = idEditando ? listaUsuarios.find(u => String(u.id_usuario) === String(idEditando)) : null;
+  if (payload.nombre_usuario.includes("@") && (!anterior || anterior.nombre_usuario !== payload.nombre_usuario)) {
+    return "El nombre de usuario no puede contener «@»: se confundiría con un correo al iniciar sesión.";
+  }
+  if (!["Administrador", "Cajero"].includes(payload.rol)) return "El rol debe ser Administrador o Cajero.";
   // El correo es opcional; si se captura, debe tener formato válido y no repetirse
   if (payload.correo && !PATRON_CORREO.test(payload.correo)) return "El correo electrónico no es válido. Ejemplo: nombre@dominio.com";
 
