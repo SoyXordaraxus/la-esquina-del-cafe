@@ -34,15 +34,21 @@ async def error_de_negocio(_request: Request, error: ErrorNegocio):
     return JSONResponse(status_code=error.codigo, content={"detail": error.mensaje})
 
 
-# Las páginas .html no se guardan en caché (ni en el bfcache del navegador): tras cerrar
-# sesión, "Atrás" debe pedirlas de nuevo y menu.js redirige a login.html.
-# css/js/imágenes sí se pueden cachear.
+# Caché del navegador:
+#  - .html: no-store (ni en el bfcache): tras cerrar sesión, "Atrás" debe pedirlas de nuevo
+#    y menu.js redirige a login.html.
+#  - .js y .css: no-cache = el navegador puede guardarlos pero los REVALIDA en cada carga
+#    (StaticFiles manda ETag/Last-Modified: si no cambiaron responde 304 sin cuerpo). Así,
+#    al actualizar el sistema nadie se queda con un usuarios.js o estilos.css viejo.
+#  - Imágenes y demás: el comportamiento por omisión.
 @app.middleware("http")
-async def no_cachear_html(request: Request, call_next):
+async def control_de_cache(request: Request, call_next):
     respuesta = await call_next(request)
     ruta = request.url.path
     if ruta.endswith(".html") or ruta.endswith("/"):
         respuesta.headers["Cache-Control"] = "no-store"
+    elif ruta.endswith(".js") or ruta.endswith(".css"):
+        respuesta.headers["Cache-Control"] = "no-cache"
     return respuesta
 
 

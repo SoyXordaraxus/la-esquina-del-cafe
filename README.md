@@ -498,6 +498,7 @@ se prueban con Node si está instalado (si no, esas comprobaciones se omiten).
 | Archivo | Qué prueba |
 |---|---|
 | `prueba_bitacora_inmutable.py` | La bitácora rechaza UPDATE/DELETE en la base (triggers) e INSERT sigue funcionando (RF 13). |
+| `prueba_cache_estaticos.py` | `.js` y `.css` con `Cache-Control: no-cache` + ETag (304 si no cambiaron, versión nueva si se actualizaron); `.html` con `no-store`. |
 | `prueba_caja_sin_backend.py` | Caja sin catálogo simulado: sin backend avisa y no permite cobrar. |
 | `prueba_caja_stock_factura.py` | Límite de la comanda según el stock compartido (validar-comanda, RF 7, 7.1). |
 | `prueba_capas.py` | Separación por capas: controladores sin acceso directo a la BD, servicios sin FastAPI, mismas URLs, merma previsualizada sin costo para el Cajero, nivel_alerta del backend. |
@@ -610,6 +611,12 @@ Python marcando **"Add python.exe to PATH"**. En PowerShell, si usas la ruta com
 Python, ponle `&` adelante: `& "C:\ruta\a\python.exe" -m venv venv`. Corre los comandos
 siempre **dentro de la carpeta del proyecto** (la que contiene `requirements.txt`); si no,
 aparece "Could not open requirements file".
+
+**Después de actualizar, una pantalla se comporta como antes**
+El servidor ya obliga al navegador a revalidar los `.js` y `.css` en cada carga
+(`Cache-Control: no-cache`) y no guarda las páginas `.html` (`no-store`). Si aun así ves algo
+viejo, es que el navegador lo guardó con una versión anterior del sistema: recarga una vez con
+Ctrl+F5 (Cmd+Shift+R en macOS).
 
 **"MySQL no responde"**
 - Windows: abre *Servicios*, busca `MySQL80` y dale *Iniciar* (o `net start MySQL80` en una
