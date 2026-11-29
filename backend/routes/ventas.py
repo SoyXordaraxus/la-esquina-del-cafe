@@ -11,6 +11,7 @@ Capa de API/Controladores. Solo recibe, valida el formato y llama al servicio.
   GET  /api/ventas/resumen                 -> tarjetas: brutas, cancelaciones/devoluciones, netas
   GET  /api/ventas/corte?fecha=            -> corte de caja del día (efectivo esperado), Cajero o Admin
   POST /api/ventas/corte/cerrar            -> cierra el corte con el efectivo contado, Cajero o Admin
+  POST /api/ventas/corte/reabrir           -> reabre el corte cerrado del día (solo Admin; bitácora)
   GET  /api/ventas/{id_venta}              -> detalle con precios e insumos usados (RF 3)
   POST /api/ventas/{id_venta}/cancelar     -> cancelación de toda la venta, solo Admin (RF 9)
   POST /api/ventas/{id_venta}/devolver     -> devolución de productos específicos, solo Admin (RF 9)
@@ -42,6 +43,7 @@ from services.venta_service import (
     MENSAJE_STOCK,
     MOTIVOS_CANCELACION,
     CobroBloqueadoPorCorte,
+    CorteNoCerrado,
     CorteYaCerrado,
     DatosInvalidos,
     NoAutorizado,
@@ -51,6 +53,7 @@ from services.venta_service import (
     calcular_corte,
     cancelar_venta,
     cerrar_corte,
+    reabrir_corte,
     devolver_productos,
     listar_productos_disponibles,
     listar_ventas,
@@ -193,6 +196,24 @@ def cerrar(datos: CierreCorteEntrada, db: Session = Depends(get_db), usuario: Us
         raise HTTPException(status_code=409, detail=str(error))
     except DatosInvalidos as error:
         raise HTTPException(status_code=400, detail=str(error))
+
+
+class ReaperturaCorteEntrada(BaseModel):
+    fecha: Optional[date] = None                     # día del negocio; por omisión hoy
+
+
+@router.post("/corte/reabrir")
+def reabrir(datos: ReaperturaCorteEntrada, db: Session = Depends(get_db), admin: Usuario = Depends(requiere_admin)):
+    """
+    Solo Administrador. 200 -> corte reabierto (Caja vuelve a cobrar ese día; el próximo cierre
+    recalcula); 409 -> ese día no tiene un corte cerrado.
+    """
+    try:
+        return reabrir_corte(db, datos.fecha or hoy_local(), admin.id_usuario)
+    except CorteNoCerrado as error:
+        raise HTTPException(status_code=409, detail=str(error))
+    except NoAutorizado as error:
+        raise HTTPException(status_code=403, detail=str(error))
 
 
 @router.get("/{id_venta}", dependencies=[Depends(requiere_admin)])

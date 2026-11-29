@@ -21,7 +21,16 @@ let comanda = []; // [{ id_producto, nombre, precio, cantidad }]
 document.addEventListener("DOMContentLoaded", () => {
   cargarProductos();
   configurarEventos();
+  // Con el corte cerrado, Caja vuelve a preguntar cada 30 s y al regresar a la pestaña:
+  // si el Administrador lo reabre, el cobro se habilita sin recargar la página.
+  if (typeof setInterval === "function") setInterval(revisarReapertura, 30000);
+  document.addEventListener("visibilitychange", revisarReapertura);
 });
+
+function revisarReapertura() {
+  if (!corteCerrado || document.visibilityState === "hidden") return;
+  cargarProductos();
+}
 
 // 1. Cargar productos desde FastAPI. Si no responde: aviso y cobro deshabilitado.
 async function cargarProductos() {

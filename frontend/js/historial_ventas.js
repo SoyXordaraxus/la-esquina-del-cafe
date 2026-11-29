@@ -8,6 +8,7 @@
 //   POST /api/ventas/{id}/cancelar   { motivo }
 //   POST /api/ventas/{id}/devolver   { motivo, renglones: [{ id_detalle, cantidad }] }
 //   GET  /api/ventas/corte?fecha=    y   POST /api/ventas/corte/cerrar { fecha, efectivo_fisico }
+//   POST /api/ventas/corte/reabrir { fecha }   (solo Administrador)
 // Las cuentas (netas, corte) las hace el backend; aquí solo se pintan.
 // =========================================================
 
@@ -44,6 +45,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (ventaPorDevolver) abrirDevolucion(ventaPorDevolver.id_venta);
   });
   document.getElementById("btn-cerrar-corte").addEventListener("click", pedirConfirmacionCorte);
+  document.getElementById("btn-reabrir-corte").addEventListener("click", pedirConfirmacionReabrir);
 
   cargarMotivos();
   recargar(hoyISO());
@@ -404,6 +406,54 @@ async function cargarCorte(fecha) {
     cerrado.style.display = "none";
     form.style.display = esAdministrador() ? "flex" : "none";
   }
+  // Reabrir: solo el Administrador y solo si el corte está cerrado
+  document.getElementById("btn-reabrir-corte").style.display = c.cerrado && esAdministrador() ? "" : "none";
+  const reaperturas = document.getElementById("corte-reaperturas");
+  const n = Number(c.reaperturas || 0);
+  reaperturas.textContent = n ? `Este corte se reabrió ${n === 1 ? "1 vez" : `${n} veces`} (ver Bitácora).` : "";
+  reaperturas.style.display = n ? "block" : "none";
+}
+
+/* ---------- Reabrir corte (solo Administrador; confirmación Sí/No y bitácora) ---------- */
+let reaperturaEnCurso = false;
+
+function pedirConfirmacionReabrir() {
+  if (!corteActual || !corteActual.cerrado || !esAdministrador()) return;
+  const [y, m, d] = corteActual.fecha.split("-");
+  mostrarConfirmacion({
+    titulo: "Reabrir corte de caja",
+    mensaje: `¿Reabrir el corte del ${d}/${m}/${y}? Caja podrá volver a cobrar ese día y el próximo cierre ` +
+             "se recalculará con todas las ventas del día.",
+    textoConfirmar: "Sí, reabrir corte",
+    nota: "Queda registrado en la bitácora; el cierre anterior se conserva como reabierto.",
+    onConfirmar: enviarReapertura,
+  });
+}
+
+async function enviarReapertura() {
+  if (reaperturaEnCurso || !corteActual) return;
+  reaperturaEnCurso = true;
+  mostrarError("error-corte", "");
+  let resp, data;
+  try {
+    resp = await fetch(`${API_VENTAS}/corte/reabrir`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ fecha: corteActual.fecha }),
+    });
+    data = await leerJson(resp);
+  } catch (e) {
+    reaperturaEnCurso = false;
+    mostrarError("error-corte", "No se pudo conectar con el servidor. El corte sigue cerrado.");
+    return;
+  }
+  reaperturaEnCurso = false;
+  if (!resp.ok) {
+    mostrarError("error-corte", mensajeError(data, "No se pudo reabrir el corte.", resp.status));
+    return;
+  }
+  avisar("Corte reabierto: Caja ya puede volver a cobrar.");
+  cargarCorte(corteActual.fecha);
 }
 
 function pedirConfirmacionCorte() {

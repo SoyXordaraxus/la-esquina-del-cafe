@@ -80,7 +80,11 @@ se usa desde el navegador.
   responsable. **Un corte por día: una vez cerrado, el cobro de ese día queda bloqueado**
   (Caja muestra "El corte de hoy ya se cerró" y deshabilita Cobrar; el API responde 409). Así el
   efectivo contado siempre corresponde a todas las ventas del día. Se eligió esto en lugar de
-  varios cierres por día porque el sistema no maneja turnos; el cobro se habilita al día siguiente.
+  varios cierres por día porque el sistema no maneja turnos; el cobro se habilita al día siguiente
+  o cuando el **Administrador reabre el corte** desde Ventas ("Reabrir corte", con confirmación
+  Sí/No y registro en la bitácora). El cierre anterior se conserva como "reabierto" y el siguiente
+  cierre recalcula con todas las ventas del día. Caja detecta la reapertura sola (revisa cada 30 s
+  mientras el corte está cerrado).
 
 ### Cobro rápido en Caja (RF 16: máximo 3 interacciones)
 
@@ -529,6 +533,7 @@ se prueban con Node si está instalado (si no, esas comprobaciones se omiten).
 | `prueba_nota_recepcion.py` | Nota de recepción opcional (antes factura `FAC-####`): texto libre de hasta 30 caracteres, única por insumo si se captura; ayuda bajo el campo Lote. |
 | `prueba_panel_acciones.py` | Botones de acciones del panel principal y badges. |
 | `prueba_puerto_api.py` | `config.js` usa el mismo origen cuando la página la sirve FastAPI (marca `/servidor-api.js`), con cualquier `PUERTO`; el 8000 fijo solo para `file://` y servidores estáticos externos. |
+| `prueba_reabrir_corte.py` | «Reabrir corte» solo para el Administrador (403 al Cajero), con confirmación Sí/No y bitácora; Caja vuelve a cobrar y el siguiente cierre recalcula con todas las ventas del día. |
 | `prueba_recepcion_validaciones.py` | Recepción rechaza costo negativo y proveedor inexistente (400, sin crear lote); costo 0 y sin proveedor sí se aceptan. |
 | `prueba_reiniciar.py` | `preparar.py reiniciar` sobre una base con datos viejos: pide SI, respaldo previo, seed nuevo (Panqué y sus 4 insumos, sin insumos duplicados) y no borra respaldos existentes. |
 | `prueba_reportes.py` | Reportes PDF y CSV de ventas, consumo y mermas (RF 12). |
