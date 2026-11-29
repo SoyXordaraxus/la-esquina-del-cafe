@@ -33,6 +33,7 @@ function abrirModalNuevo() {
   document.getElementById("insumo-u-base").value = "g";
   document.getElementById("insumo-u-compra").value = "kg";
   document.getElementById("insumo-factor").value = 1000;
+  bloquearUnidadBase(false);
   document.getElementById("error-modal-insumo").style.display = "none";
   actualizarPreviewConversion();
   abrirModal("modal-insumo");
@@ -51,9 +52,16 @@ function abrirModalEditar(id) {
   document.getElementById("insumo-u-base").value = ins.unidad_medida;
   document.getElementById("insumo-u-compra").value = ins.unidad_compra;
   document.getElementById("insumo-factor").value = ins.factor_conversion;
+  // Con lotes, recetas o movimientos la unidad base queda fija (el backend también lo rechaza)
+  bloquearUnidadBase(Boolean(ins.en_uso));
   document.getElementById("error-modal-insumo").style.display = "none";
   actualizarPreviewConversion();
   abrirModal("modal-insumo");
+}
+
+function bloquearUnidadBase(bloquear) {
+  document.getElementById("insumo-u-base").disabled = bloquear;
+  document.getElementById("insumo-u-base-ayuda").style.display = bloquear ? "block" : "none";
 }
 
 function mostrarMensajeInsumos(texto, esError = false) {

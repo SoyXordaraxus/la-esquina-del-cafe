@@ -199,6 +199,17 @@ def actualizar_insumo(id_insumo: int, datos, db: Session, admin: Usuario):
     if duplicado:
         raise DatosInvalidos("Otro insumo ya tiene ese nombre.")
 
+    # La unidad base no cambia si ya hay lotes, recetas o movimientos: sus cantidades se
+    # guardaron en la unidad anterior (500 g no son 500 ml) y quedarían mal interpretadas.
+    if datos.unidad_medida != insumo.unidad_medida:
+        historial = historial_insumo(db, id_insumo)
+        if any(historial.values()):
+            raise Conflicto(
+                f"No se puede cambiar la unidad base de «{insumo.nombre}» de {insumo.unidad_medida} a {datos.unidad_medida}: "
+                f"ya tiene historial en {insumo.unidad_medida} ({describir_historial(historial)}). "
+                "Si necesitas otra unidad, crea un insumo nuevo con esa unidad y desactiva este."
+            )
+
     insumo.nombre = nombre
     insumo.categoria = datos.categoria.strip()
     insumo.unidad_medida = datos.unidad_medida
