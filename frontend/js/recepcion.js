@@ -50,14 +50,27 @@ function actualizarUnidadPorDefecto() {
   const ins = catalogosInsumos.find(i => i.id_insumo === idSel);
   if (!ins) return;
 
+  // SOLO las unidades válidas del insumo (las calcula el backend: unidad de compra con su
+  // factor, múltiplo de la base y la base). La primera, la unidad de compra, queda elegida.
   const selUnidad = document.getElementById("rec-unidad");
-  const u = ins.unidad_medida.toLowerCase();
-  if (u === "g") selUnidad.value = "kg";
-  else if (u === "ml") selUnidad.value = "L";
-  else selUnidad.value = "unidades";
+  selUnidad.innerHTML = unidadesDeInsumo(ins).map(u =>
+    `<option value="${escaparHtml(u.unidad)}">${escaparHtml(textoUnidad(u, ins.unidad_medida))}</option>`
+  ).join("");
+  selUnidad.value = unidadesDeInsumo(ins)[0].unidad;
 
   document.getElementById("rec-caducidad").required = Boolean(ins.es_perecedero);
   actualizarEtiquetaCosto(ins);
+}
+
+function unidadesDeInsumo(ins) {
+  if (Array.isArray(ins.unidades) && ins.unidades.length) return ins.unidades;
+  return [{ unidad: ins.unidad_medida, factor: 1 }];   // catálogo sin la lista: solo la base
+}
+
+// "cja (1 cja = 50 pza)", "kg (1 kg = 1000 g)", "ml (unidad base)"
+function textoUnidad(u, base) {
+  if (Number(u.factor) === 1 && u.unidad.toLowerCase() === String(base).toLowerCase()) return `${u.unidad} (unidad base)`;
+  return `${u.unidad} (1 ${u.unidad} = ${Number(u.factor)} ${base})`;
 }
 
 // El costo se captura SIEMPRE por unidad de compra del catálogo (ej. $22 por L), como en la

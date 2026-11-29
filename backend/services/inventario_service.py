@@ -144,25 +144,59 @@ def normalizar_lote(texto: Optional[str]) -> str:
     return valor
 
 
-def convertir_a_unidad_base(cantidad: float, unidad_compra: str, insumo: Insumo) -> float:
-    """RF 2 / RF 4: cantidad en unidad de compra -> unidad base (1 kg = 1000 g, 1 L = 1000 ml, paq/cja con su factor)."""
-    u_comp = (unidad_compra or "").strip().lower()
-    u_base = (insumo.unidad_medida or "").strip().lower()
+# Múltiplos fijos de las unidades base de masa y volumen (1 kg = 1000 g, 1 L = 1000 ml)
+_MULTIPLOS = {"g": ("kg", 1000.0), "ml": ("L", 1000.0), "kg": ("g", 0.001), "l": ("ml", 0.001)}
 
-    if u_comp == u_base:
-        return cantidad
-    if u_comp == "kg" and u_base in ("g", "gr", "gramos"):
-        return cantidad * 1000.0
-    if u_comp in ("g", "gr", "gramos") and u_base == "kg":
-        return cantidad / 1000.0
-    if u_comp in ("l", "lt", "litros") and u_base in ("ml", "mililitros"):
-        return cantidad * 1000.0
-    if u_comp in ("ml", "mililitros") and u_base in ("l", "lt", "litros"):
-        return cantidad / 1000.0
-    # Unidad de compra configurada en el catálogo (cja, paq, etc.)
-    if u_comp == (insumo.unidad_compra or "").strip().lower() and float(insumo.factor_conversion or 0) > 0:
-        return cantidad * float(insumo.factor_conversion)
-    return cantidad
+
+def _clave_unidad(unidad: Optional[str]) -> str:
+    return (unidad or "").strip().lower()
+
+
+def unidades_validas(insumo: Insumo) -> List[dict]:
+    """
+    Unidades en que se puede recibir un insumo, con su factor a la unidad base (RF 2, RF 4):
+      - su unidad de compra del catálogo (cja, paq, kg, L...) con factor_conversion,
+      - el múltiplo de la unidad base (g <-> kg, ml <-> L),
+      - la unidad base.
+    Es la única fuente: la usan convertir_a_unidad_base() y el selector de recepcion.js.
+    """
+    base = (insumo.unidad_medida or "").strip()
+    unidades: List[dict] = []
+
+    def agregar(unidad: str, factor: float) -> None:
+        if unidad and factor > 0 and _clave_unidad(unidad) not in {_clave_unidad(u["unidad"]) for u in unidades}:
+            unidades.append({"unidad": unidad, "factor": factor})
+
+    compra = (insumo.unidad_compra or "").strip()
+    multiplo = _MULTIPLOS.get(_clave_unidad(base))
+    if compra and _clave_unidad(compra) != _clave_unidad(base):
+        # Si la unidad de compra es el múltiplo físico (kg, L) manda la equivalencia física
+        if multiplo and _clave_unidad(compra) == _clave_unidad(multiplo[0]):
+            agregar(multiplo[0], multiplo[1])
+        else:
+            agregar(compra, float(insumo.factor_conversion or 0))
+    if multiplo:
+        agregar(multiplo[0], multiplo[1])
+    agregar(base, 1.0)
+    return unidades
+
+
+def convertir_a_unidad_base(cantidad: float, unidad_compra: str, insumo: Insumo) -> float:
+    """
+    RF 2 / RF 4: cantidad recibida -> unidad base. Solo acepta las unidades de
+    unidades_validas(); cualquier otra (p. ej. kg para la leche, que va en ml) se rechaza
+    con 400 en vez de guardar la cantidad sin convertir.
+    """
+    clave = _clave_unidad(unidad_compra)
+    validas = unidades_validas(insumo)
+    for u in validas:
+        if _clave_unidad(u["unidad"]) == clave:
+            return cantidad * u["factor"]
+    lista = ", ".join(u["unidad"] for u in validas)
+    raise DatosInvalidos(
+        f"La unidad «{(unidad_compra or '').strip() or '(vacía)'}» no es válida para «{insumo.nombre}». "
+        f"Usa una de estas: {lista}."
+    )
 
 
 def costo_base_decimal(lote: Optional[LoteInsumo], insumo: Optional[Insumo]) -> Decimal:
@@ -197,6 +231,7 @@ def catalogos_recepcion(db: Session) -> dict:
                 "unidad_compra": i.unidad_compra,
                 "factor_conversion": float(i.factor_conversion or 1),
                 "es_perecedero": i.es_perecedero,
+                "unidades": unidades_validas(i),
             }
             for i in insumos
         ],
