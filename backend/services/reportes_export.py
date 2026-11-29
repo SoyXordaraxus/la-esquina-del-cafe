@@ -1,7 +1,7 @@
 """
 Exportación de reportes (RF 12) a PDF y CSV, 100% local (RF 20).
 
-Los dos formatos salen de la misma estructura que arma routes/reportes_admin.py:
+Los dos formatos salen de la misma estructura que arma services/reportes_service.py:
 
     reporte = {
         "titulo":     "Reporte de Ventas Netas",
