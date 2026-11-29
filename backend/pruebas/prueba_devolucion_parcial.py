@@ -215,14 +215,16 @@ ok(corte["efectivo_esperado"] == esperado
    f"esperado = ventas - cancelaciones - devoluciones = ${esperado} -> ${corte['efectivo_esperado']}")
 ok(corte["ventas_tarjeta_netas"] == 50, "las ventas con tarjeta no entran al efectivo (se informan aparte)")
 ok(corte["cerrado"] is None, "el corte del día aún no está cerrado")
-r = c.post("/api/ventas/corte/cerrar", headers=K, json={"efectivo_fisico": 100})
-ok(r.status_code == 403, f"Cajero no puede cerrar el corte -> {r.status_code}")
-r = c.post("/api/ventas/corte/cerrar", headers=A, json={"efectivo_fisico": esperado - 5})
-ok(r.status_code == 200, f"cerrar con el efectivo contado -> {r.status_code}")
+r = c.get("/api/ventas/corte", headers=K, params={"fecha": HOY})
+ok(r.status_code == 200 and r.json()["efectivo_esperado"] == esperado, f"el Cajero consulta el efectivo esperado del día -> {r.status_code}")
+r = c.post("/api/ventas/corte/cerrar", headers=K, json={"efectivo_fisico": esperado - 5})
+ok(r.status_code == 200, f"el Barista/Cajero cierra el corte (CP-FUN-14) -> {r.status_code}")
 cerrado = r.json()["cerrado"]
 ok(cerrado and cerrado["efectivo_esperado"] == esperado and cerrado["efectivo_fisico"] == esperado - 5 and cerrado["diferencia"] == -5,
    f"guarda esperado, contado y diferencia (-$5.00): {cerrado}")
-ok(cerrado["responsable"] == "Andres Mosso", "con el usuario responsable")
+ok(cerrado["responsable"] == "Osvaldo Vazquez", f"con el cajero como responsable: {cerrado['responsable']}")
+ok(c.get("/api/ventas/corte", headers=A).json()["cerrado"]["responsable"] == "Osvaldo Vazquez",
+   "el Administrador lo consulta desde Ventas")
 with SessionLocal() as db:
     fila = db.scalars(select(CorteCaja)).one()
     ok(str(fila.fecha_corte) == HOY and float(fila.devoluciones_efectivo) == corte["devoluciones_efectivo"] and fila.estado == "cerrado",
@@ -235,6 +237,68 @@ r = c.post("/api/ventas/corte/cerrar", headers=A, json={"efectivo_fisico": 0, "f
 ok(r.status_code == 400, "no se puede cerrar el corte de un día futuro")
 ok(c.get("/api/ventas/corte", headers=A).json()["cerrado"]["id_corte"] == fila.id_corte, "GET /corte muestra el corte cerrado")
 
+# ---------------------------------------------------------------- corte desde Caja (Node)
+import json  # noqa: E402
+import shutil  # noqa: E402
+import subprocess  # noqa: E402
+
+SCRIPT_CORTE = r"""
+const fs = require("fs"), vm = require("vm");
+const [argDatos, raiz] = process.argv.slice(-2);
+const corte = JSON.parse(argDatos);
+const elementos = {};
+const el = id => elementos[id] = elementos[id] || { id, innerHTML: "", textContent: "", value: "", style: {}, children: [], oyentes: {},
+  addEventListener(t, f) { (this.oyentes[t] = this.oyentes[t] || []).push(f); }, appendChild() {} };
+const ctx = { console, Intl, Date, URLSearchParams, setTimeout() {}, peticiones: [], toasts: [], confirmaciones: [], modales: [],
+  Headers: class { constructor(h) { this.h = Object.assign({}, h); } has(k) { return k in this.h; } set(k, v) { this.h[k] = v; } },
+  localStorage: { getItem: () => JSON.stringify({ id_usuario: 2, token: "t", rol: "Cajero" }), setItem() {}, removeItem() {} },
+  document: { addEventListener() {}, getElementById: el, querySelectorAll: () => [], querySelector: () => ({ checked: true, value: "Efectivo" }),
+              createElement: () => el("x" + Math.random()) } };
+ctx.window = { location: { protocol: "http:", hostname: "127.0.0.1", port: "8000", origin: "http://127.0.0.1:8000", pathname: "/caja.html", search: "", replace() {} },
+  fetch: async (u, o = {}) => {
+    ctx.peticiones.push({ url: u.replace("http://127.0.0.1:8000", ""), metodo: o.method || "GET", cuerpo: o.body ? JSON.parse(o.body) : null });
+    if ((o.method || "GET") === "POST") return { ok: true, status: 200, json: async () => ({ ...corte, cerrado: { efectivo_esperado: corte.efectivo_esperado, efectivo_fisico: 10, diferencia: 10 - corte.efectivo_esperado, responsable: "Osvaldo Vazquez" } }) };
+    return { ok: true, status: 200, json: async () => corte };
+  }, addEventListener() {} };
+ctx.window.window = ctx.window; ctx.location = ctx.window.location;
+vm.createContext(ctx);
+vm.runInContext(fs.readFileSync(raiz + "/frontend/js/config.js", "utf8"), ctx);
+vm.runInContext(`this.fetch = window.fetch; function escaparHtml(t) { return String(t); }
+  function abrirModal(id) { modales.push(id); } function cerrarModal() {} function mostrarToast(texto, tipo) { toasts.push({ texto, tipo }); }
+  function mostrarConfirmacion(o) { confirmaciones.push(o); }`, ctx);
+vm.runInContext(fs.readFileSync(raiz + "/frontend/js/caja.js", "utf8"), ctx);
+(async () => {
+  vm.runInContext("configurarEventos()", ctx);
+  for (const f of el("btn-corte-caja").oyentes.click) await f();
+  const res = { modal: ctx.modales.slice(-1)[0], esperado: el("corte-esperado-texto").textContent };
+  el("corte-fisico-caja").value = "10";
+  for (const f of el("corte-fisico-caja").oyentes.input) f();
+  res.diferencia = el("corte-diferencia-texto").textContent;
+  const postsAntes = ctx.peticiones.filter(p => p.metodo === "POST").length;
+  for (const f of el("btn-confirmar-corte").oyentes.click) f();
+  res.confirmacion = ctx.confirmaciones[0] && ctx.confirmaciones[0].titulo;
+  res.postsAntesDeConfirmar = ctx.peticiones.filter(p => p.metodo === "POST").length - postsAntes;
+  await ctx.confirmaciones[0].onConfirmar();
+  res.post = ctx.peticiones.filter(p => p.metodo === "POST").slice(-1)[0];
+  res.toast = ctx.toasts.slice(-1)[0];
+  console.log(JSON.stringify(res));
+})().catch(e => { console.error(e); process.exit(1); });
+"""
+if shutil.which("node"):
+    print("== Corte desde Caja (Node)")
+    corte_vacio = {**corte, "cerrado": None}
+    salida = subprocess.run([shutil.which("node"), "-e", SCRIPT_CORTE, json.dumps(corte_vacio), str(RAIZ)], capture_output=True, text=True)
+    if salida.returncode != 0:
+        ok(False, "Node falló: " + salida.stderr[-1200:])
+    else:
+        res = json.loads(salida.stdout.strip().splitlines()[-1])
+        ok(res["modal"] == "modal-corte" and f"${corte['efectivo_esperado']:.2f}" in res["esperado"], f"«Corte de caja» muestra el efectivo esperado: {res['esperado']}")
+        ok(res["diferencia"].startswith("Diferencia:"), f"al capturar el efectivo físico muestra la diferencia: {res['diferencia']}")
+        ok(res["confirmacion"] == "Cerrar corte de caja" and res["postsAntesDeConfirmar"] == 0, "pide confirmación Sí/No antes de cerrar")
+        ok(res["post"]["url"] == "/api/ventas/corte/cerrar" and res["post"]["cuerpo"] == {"fecha": corte["fecha"], "efectivo_fisico": 10},
+           f"al confirmar cierra el corte: {res['post']['cuerpo']}")
+        ok(res["toast"] and res["toast"]["tipo"] == "ok" and "Corte cerrado" in res["toast"]["texto"], "avisa con un toast")
+
 # ---------------------------------------------------------------- frontend estático
 print("== Pantalla de ventas")
 html = (RAIZ / "frontend" / "ventas.html").read_text(encoding="utf-8")
@@ -242,6 +306,8 @@ js = (RAIZ / "frontend" / "js" / "historial_ventas.js").read_text(encoding="utf-
 ok(all(i in html for i in ('id="tarjeta-brutas"', 'id="tarjeta-deducciones"', 'id="tarjeta-netas"')), "tres tarjetas resumen")
 ok('id="modal-devolver"' in html and "Devolver productos" in js and "/devolver" in js, "botón y modal «Devolver productos»")
 ok("Corte de caja" in html and "/corte/cerrar" in js, "sección «Corte de caja» para consultar y cerrar")
+caja_html = (RAIZ / "frontend" / "caja.html").read_text(encoding="utf-8")
+ok('id="btn-corte-caja"' in caja_html and 'id="modal-corte"' in caja_html, "caja.html tiene el botón y el modal «Corte de caja»")
 ok(js.count("mostrarConfirmacion(") >= 3, "cancelar, devolver y cerrar corte piden confirmación Sí/No (RF 14)")
 ok("alert(" not in js, "sin alert() en el historial")
 

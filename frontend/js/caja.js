@@ -310,6 +310,9 @@ function configurarEventos() {
   // Botón Cobrar -> abre Modal M3_Cobro
   document.getElementById("btn-abrir-cobro").addEventListener("click", abrirCobro);
   document.getElementById("btn-ajustar-comanda").addEventListener("click", ajustarComanda);
+  document.getElementById("btn-corte-caja").addEventListener("click", abrirCorteCaja);
+  document.getElementById("btn-confirmar-corte").addEventListener("click", pedirConfirmacionCorteCaja);
+  document.getElementById("corte-fisico-caja").addEventListener("input", mostrarDiferenciaCorte);
 
   // RF 16: botones que cobran en un solo toque
   document.getElementById("btn-pago-exacto").addEventListener("click", () =>
@@ -499,4 +502,106 @@ async function procesarVenta(opciones = {}) {
   comanda = [];
   renderizarComanda();
   cargarProductos();
+}
+
+// =========================================================
+// 7. Corte de caja del día (lo cierra el Barista/Cajero; el backend calcula todo)
+// =========================================================
+let corteCaja = null;
+let corteCajaEnCurso = false;
+
+function pesos(n) {
+  return `$${Number(n).toFixed(2)}`;
+}
+
+async function abrirCorteCaja() {
+  const errorEl = document.getElementById("error-corte-caja");
+  errorEl.style.display = "none";
+  try {
+    const resp = await fetch(`${API_URL}/corte`);
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) throw new Error(mensajeError(data, "No se pudo consultar el corte de caja.", resp.status));
+    corteCaja = data;
+  } catch (e) {
+    avisar(mensajeExcepcion(e, "No se pudo consultar el corte de caja."), "error");
+    return;
+  }
+  const c = corteCaja;
+  document.getElementById("corte-esperado-texto").textContent = `Efectivo esperado: ${pesos(c.efectivo_esperado)}`;
+  document.getElementById("corte-desglose").textContent =
+    `Ventas en efectivo ${pesos(c.ventas_efectivo)} − cancelaciones ${pesos(c.cancelaciones_efectivo)} − ` +
+    `devoluciones ${pesos(c.devoluciones_efectivo)}. Con tarjeta: ${pesos(c.ventas_tarjeta_netas)}.`;
+  const cerrado = document.getElementById("corte-estado-cerrado");
+  const captura = document.getElementById("corte-captura");
+  const btn = document.getElementById("btn-confirmar-corte");
+  if (c.cerrado) {
+    cerrado.textContent = `El corte de hoy ya lo cerró ${c.cerrado.responsable}: contado ${pesos(c.cerrado.efectivo_fisico)}, ` +
+      `diferencia ${c.cerrado.diferencia < 0 ? "-" : ""}${pesos(Math.abs(c.cerrado.diferencia))}.`;
+    cerrado.style.display = "block";
+    captura.style.display = "none";
+    btn.style.display = "none";
+  } else {
+    cerrado.style.display = "none";
+    captura.style.display = "block";
+    btn.style.display = "";
+    document.getElementById("corte-fisico-caja").value = "";
+    document.getElementById("corte-diferencia-texto").textContent = "";
+  }
+  abrirModal("modal-corte");
+}
+
+function mostrarDiferenciaCorte() {
+  if (!corteCaja) return;
+  const valor = parseFloat(document.getElementById("corte-fisico-caja").value);
+  const el = document.getElementById("corte-diferencia-texto");
+  if (isNaN(valor)) { el.textContent = ""; return; }
+  const dif = valor - corteCaja.efectivo_esperado;
+  el.textContent = `Diferencia: ${dif < 0 ? "-" : ""}${pesos(Math.abs(dif))}`;
+}
+
+function pedirConfirmacionCorteCaja() {
+  if (!corteCaja || corteCaja.cerrado) return;
+  const valor = document.getElementById("corte-fisico-caja").value;
+  const fisico = parseFloat(valor);
+  const errorEl = document.getElementById("error-corte-caja");
+  if (valor === "" || isNaN(fisico) || fisico < 0) {
+    errorEl.textContent = "Escribe el efectivo contado en la caja (0 o más).";
+    errorEl.style.display = "block";
+    return;
+  }
+  const dif = fisico - corteCaja.efectivo_esperado;
+  cerrarModal("modal-corte");
+  mostrarConfirmacion({
+    titulo: "Cerrar corte de caja",
+    mensaje: `¿Cerrar el corte de hoy? Esperado ${pesos(corteCaja.efectivo_esperado)}, contado ${pesos(fisico)}, ` +
+             `diferencia ${dif < 0 ? "-" : ""}${pesos(Math.abs(dif))}.`,
+    textoConfirmar: "Sí, cerrar corte",
+    onConfirmar: () => enviarCorteCaja(fisico),
+  });
+}
+
+async function enviarCorteCaja(fisico) {
+  if (corteCajaEnCurso || !corteCaja) return;
+  corteCajaEnCurso = true;
+  let resp, data;
+  try {
+    resp = await fetch(`${API_URL}/corte/cerrar`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ fecha: corteCaja.fecha, efectivo_fisico: fisico }),
+    });
+    data = await resp.json().catch(() => ({}));
+  } catch (e) {
+    corteCajaEnCurso = false;
+    avisar("No se pudo conectar con el sistema; el corte no se cerró.", "error");
+    return;
+  }
+  corteCajaEnCurso = false;
+  if (!resp.ok) {
+    avisar(mensajeError(data, "No se pudo cerrar el corte.", resp.status), "error");
+    return;
+  }
+  const d = data.cerrado;
+  avisar(`Corte cerrado · Esperado ${pesos(d.efectivo_esperado)} · Contado ${pesos(d.efectivo_fisico)} · ` +
+         `Diferencia ${d.diferencia < 0 ? "-" : ""}${pesos(Math.abs(d.diferencia))}`, "ok");
 }

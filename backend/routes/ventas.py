@@ -8,8 +8,8 @@ Capa de API/Controladores. Solo recibe, valida el formato y llama al servicio.
   GET  /api/ventas/motivos-cancelacion     -> catálogo de motivos (RF 18)
   GET  /api/ventas/historial               -> lista de ventas (para ventas.html)
   GET  /api/ventas/resumen                 -> tarjetas: brutas, cancelaciones/devoluciones, netas
-  GET  /api/ventas/corte?fecha=            -> corte de caja del día (efectivo esperado)
-  POST /api/ventas/corte/cerrar            -> cierra el corte con el efectivo contado, solo Admin
+  GET  /api/ventas/corte?fecha=            -> corte de caja del día (efectivo esperado), Cajero o Admin
+  POST /api/ventas/corte/cerrar            -> cierra el corte con el efectivo contado, Cajero o Admin
   GET  /api/ventas/{id_venta}              -> detalle con precios e insumos usados (RF 3)
   POST /api/ventas/{id_venta}/cancelar     -> cancelación de toda la venta, solo Admin (RF 9)
   POST /api/ventas/{id_venta}/devolver     -> devolución de productos específicos, solo Admin (RF 9)
@@ -155,19 +155,22 @@ def resumen(fecha: Optional[date] = None, limite: int = 100, db: Session = Depen
     return resumen_ventas(db, fecha=fecha, limite=min(max(limite, 1), 500))
 
 
-@router.get("/corte", dependencies=[Depends(requiere_admin)])
+# Corte de caja: lo hace el Barista/Cajero desde Caja (Diseño v2.1, Módulo 8; CP-FUN-14);
+# el Administrador también lo consulta y puede cerrarlo desde Ventas.
+@router.get("/corte", dependencies=[Depends(usuario_actual)])
 def corte(fecha: Optional[date] = None, db: Session = Depends(get_db)):
     """Corte de caja del día: efectivo esperado = ventas en efectivo - cancelaciones - devoluciones."""
     return calcular_corte(db, fecha or hoy_local())
 
 
 @router.post("/corte/cerrar")
-def cerrar(datos: CierreCorteEntrada, db: Session = Depends(get_db), admin: Usuario = Depends(requiere_admin)):
+def cerrar(datos: CierreCorteEntrada, db: Session = Depends(get_db), usuario: Usuario = Depends(usuario_actual)):
     """
+    El responsable del corte es quien lo cierra (Cajero o Administrador).
     200 -> corte guardado (con la diferencia); 409 -> ese día ya se cerró; 400 -> fecha futura.
     """
     try:
-        return cerrar_corte(db, datos.fecha or hoy_local(), admin.id_usuario, datos.efectivo_fisico)
+        return cerrar_corte(db, datos.fecha or hoy_local(), usuario.id_usuario, datos.efectivo_fisico)
     except CorteYaCerrado as error:
         raise HTTPException(status_code=409, detail=str(error))
     except DatosInvalidos as error:

@@ -291,10 +291,36 @@
                 Cobrar
               </button>
             </div>
+            <!-- Corte de caja del turno (Diseño v2.1, Módulo 8: lo realiza el Barista/Cajero) -->
+            <button type="button" class="btn btn-secundario" id="btn-corte-caja" style="width:100%; margin-top:10px;">
+              Corte de caja
+            </button>
           </aside>
         </div>
       </section>
     </main>
+  </div>
+
+  <!-- MODAL Corte de caja -->
+  <div class="modal-fondo" id="modal-corte" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="corte-titulo">
+    <div class="modal" style="max-width: 460px;">
+      <h2 id="corte-titulo">Corte de caja</h2>
+      <div class="cobro-total-destacado" id="corte-esperado-texto">Efectivo esperado: $0.00</div>
+      <p id="corte-desglose" class="modal-nota" style="margin-bottom:12px;"></p>
+      <div id="corte-estado-cerrado" style="display:none;"></div>
+      <div id="corte-captura">
+        <div class="campo">
+          <label for="corte-fisico-caja">Efectivo contado en caja ($ MXN)</label>
+          <input type="number" id="corte-fisico-caja" min="0" step="0.50" placeholder="0.00">
+        </div>
+        <div class="cambio-texto" id="corte-diferencia-texto"></div>
+      </div>
+      <div class="alerta-error" id="error-corte-caja" style="display:none; margin-top:10px;"></div>
+      <div class="modal-acciones" style="margin-top: 18px;">
+        <button type="button" class="btn btn-secundario" onclick="cerrarModal('modal-corte')">Regresar</button>
+        <button type="button" class="btn btn-primario" id="btn-confirmar-corte">Cerrar corte</button>
+      </div>
+    </div>
   </div>
 
   <!-- MODAL M3_Cobro -->
