@@ -174,8 +174,21 @@ def listar_productos_disponibles(db: Session) -> dict:
         })
     return {
         "productos": resultado,
+        "categorias": categorias_de_caja(resultado),
         "stock_insumos": {str(i): float(stock.get(i, Decimal("0"))) for i in sorted(usados)},
     }
+
+
+# Orden de las pestañas de Caja para las categorías conocidas; las demás van después, por nombre
+ORDEN_CATEGORIAS = ("Bebidas calientes", "Bebidas frías", "Alimentos", "Panadería", "Repostería")
+
+
+def categorias_de_caja(productos: list) -> list:
+    """Pestañas de Caja: las categorías de los productos ACTIVOS (sin lista fija: una categoría
+    nueva, como Panadería o Repostería, aparece en cuanto tiene un producto activo)."""
+    presentes = {(p["categoria"] or "").strip() for p in productos if (p["categoria"] or "").strip()}
+    conocidas = [c for c in ORDEN_CATEGORIAS if c in presentes]
+    return conocidas + sorted(presentes - set(conocidas), key=str.lower)
 
 
 def validar_comanda(db: Session, items: list) -> dict:

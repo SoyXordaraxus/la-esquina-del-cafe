@@ -12,7 +12,8 @@ const MENSAJE_SIN_MENU = "No se pudo cargar el menú; verifica que el sistema es
 let productos = [];
 let disponibilidad = {};  // { id_producto: unidades MÁS que caben } según POST /validar-comanda (backend)
 let menuCargado = false;  // false = el backend no respondió: no se puede cobrar
-let categoriaActual = "Bebidas calientes";
+let categorias = [];       // pestañas: categorías de los productos activos (las manda el backend)
+let categoriaActual = null;
 let comanda = []; // [{ id_producto, nombre, precio, cantidad }]
 
 document.addEventListener("DOMContentLoaded", () => {
@@ -27,15 +28,18 @@ async function cargarProductos() {
     if (!resp.ok) throw new Error("Backend no disponible");
     const data = await resp.json();
     productos = data.productos || [];
+    categorias = categoriasDe(data);
     // Con la comanda vacía, lo que cabe es max_porciones; si ya hay comanda, lo calcula el backend
     disponibilidad = Object.fromEntries(productos.map(p => [p.id_producto, p.disponible ? (p.max_porciones || 0) : 0]));
     menuCargado = true;
   } catch (e) {
     productos = [];
+    categorias = [];
     disponibilidad = {};
     menuCargado = false;
   }
   actualizarEstadoMenu();
+  renderizarCategorias();
   if (menuCargado && comanda.length) await validarComanda();
   renderizarProductos();
   renderizarComanda();
@@ -121,6 +125,23 @@ function mostrarAvisoStock(prod) {
     ? `Solo hay insumos para ${total} ${prod.nombre} con lo que ya llevas en la comanda.`
     : `No hay insumos para ningún ${prod.nombre} con lo que ya llevas en la comanda.`;
   alerta.style.display = "block";
+}
+
+// Categorías de las pestañas: las del backend o, si no vienen, las de los productos recibidos
+function categoriasDe(data) {
+  if (Array.isArray(data.categorias) && data.categorias.length) return data.categorias;
+  return [...new Set((data.productos || []).map(p => p.categoria).filter(Boolean))];
+}
+
+// Pestañas generadas a partir de las categorías (sin lista fija en el HTML). Se conserva la
+// pestaña elegida si sigue existiendo; si no, queda la primera.
+function renderizarCategorias() {
+  const barra = document.getElementById("categorias-bar");
+  if (!barra) return;
+  if (!categorias.includes(categoriaActual)) categoriaActual = categorias[0] || null;
+  barra.innerHTML = categorias.map(cat =>
+    `<button type="button" class="btn-categoria" aria-pressed="${cat === categoriaActual}" data-cat="${escaparTexto(cat)}">${escaparTexto(cat)}</button>`
+  ).join("");
 }
 
 // 2. Dibujar botones táctiles de productos según categoría activa
@@ -293,15 +314,17 @@ function ajustarComanda() {
 
 // 5. Configurar eventos de categorías, cancelar (M1) y cobro (M3)
 function configurarEventos() {
-  // Pestañas de categorías
-  document.querySelectorAll(".btn-categoria").forEach(btn => {
-    btn.addEventListener("click", () => {
-      document.querySelectorAll(".btn-categoria").forEach(b => b.classList.remove("activa"));
-      btn.classList.add("activa");
+  // Pestañas de categorías (se generan después: un solo oyente en la barra)
+  const barra = document.getElementById("categorias-bar");
+  if (barra) {
+    barra.addEventListener("click", e => {
+      const btn = e.target.closest ? e.target.closest(".btn-categoria") : null;
+      if (!btn) return;
       categoriaActual = btn.dataset.cat;
+      renderizarCategorias();
       renderizarProductos();
     });
-  });
+  }
 
   // Botón Cancelar Comanda -> invoca Modal M1_Confirmacion de menu.js
   document.getElementById("btn-cancelar-comanda").addEventListener("click", () => {
