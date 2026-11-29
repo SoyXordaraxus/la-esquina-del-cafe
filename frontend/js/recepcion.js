@@ -57,6 +57,18 @@ function actualizarUnidadPorDefecto() {
   else selUnidad.value = "unidades";
 
   document.getElementById("rec-caducidad").required = Boolean(ins.es_perecedero);
+  actualizarEtiquetaCosto(ins);
+}
+
+// El costo se captura SIEMPRE por unidad de compra del catálogo (ej. $22 por L), como en la
+// factura; el backend lo divide entre factor_conversion para el costo por unidad base.
+function actualizarEtiquetaCosto(ins) {
+  const unidad = ins.unidad_compra || ins.unidad_medida;
+  const factor = Number(ins.factor_conversion || 1);
+  document.getElementById("rec-costo-unidad").textContent = unidad;
+  document.getElementById("rec-costo").placeholder = factor !== 1
+    ? `Ej: 22.00 por ${unidad} (1 ${unidad} = ${factor} ${ins.unidad_medida})`
+    : `Ej: 22.00 por ${unidad}`;
 }
 
 async function cargarTablaLotes() {

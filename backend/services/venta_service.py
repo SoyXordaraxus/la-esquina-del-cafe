@@ -21,7 +21,7 @@ from models import (
 )
 from services.bitacora import registrar_bitacora
 from services.estados import LOTE_AGOTADO, LOTE_CADUCADO, LOTE_VIGENTE
-from services.inventario_service import existencias_vigentes, lotes_vigentes
+from services.inventario_service import costo_base_decimal, existencias_vigentes, lotes_vigentes
 from services.tiempo import ahora_utc, hoy_local, iso_local, rango_utc
 
 FORMA_EFECTIVO = "Efectivo"
@@ -114,10 +114,8 @@ def _lote_caducado(lote, hoy: date) -> bool:
 
 
 def _costo_base(lote, insumo) -> Decimal:
-    """costo_unitario es por unidad de compra; se divide entre factor_conversion (RF 2)."""
-    factor = _dec(insumo.factor_conversion or 1) if insumo is not None else Decimal("1")
-    costo = _dec(lote.costo_unitario)
-    return costo / factor if factor > 0 else costo
+    """Costo por unidad base: la convención única vive en inventario_service.costo_base_decimal()."""
+    return costo_base_decimal(lote, insumo)
 
 
 def _stock_vigente_por_insumo(db: Session, hoy: date) -> dict:

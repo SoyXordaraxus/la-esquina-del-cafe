@@ -165,10 +165,23 @@ def convertir_a_unidad_base(cantidad: float, unidad_compra: str, insumo: Insumo)
     return cantidad
 
 
-def costo_por_unidad_base(lote: LoteInsumo, insumo: Optional[Insumo]) -> float:
-    """costo_unitario del lote es por unidad de compra; se divide entre factor_conversion."""
-    factor = float(insumo.factor_conversion or 1) if insumo is not None else 1.0
-    return float(lote.costo_unitario) / factor if factor > 0 else float(lote.costo_unitario)
+def costo_base_decimal(lote: Optional[LoteInsumo], insumo: Optional[Insumo]) -> Decimal:
+    """
+    Convención ÚNICA del costo (RF 2, RF 4): lote.costo_unitario es el precio por UNIDAD DE
+    COMPRA del catálogo del insumo (lo que dice la factura: $22 por L, $90 por cja), y el
+    costo por unidad base es costo_unitario / factor_conversion ($22/L -> $0.022 por ml).
+    La usan Recepción, PEPS (costo_aplicado de las ventas), mermas, devoluciones y reportes.
+    """
+    if lote is None:
+        return Decimal("0")
+    costo = _dec(lote.costo_unitario)
+    factor = _dec(insumo.factor_conversion or 1) if insumo is not None else Decimal("1")
+    return costo / factor if factor > 0 else costo
+
+
+def costo_por_unidad_base(lote: Optional[LoteInsumo], insumo: Optional[Insumo]) -> float:
+    """costo_base_decimal() como float (pantallas y reportes)."""
+    return float(costo_base_decimal(lote, insumo))
 
 
 def catalogos_recepcion(db: Session) -> dict:
