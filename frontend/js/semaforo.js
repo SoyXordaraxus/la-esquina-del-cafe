@@ -89,10 +89,10 @@ function aplicarFiltros() {
 
 function renderizarTarjetas(lista) {
   const grid = document.getElementById("grid-productos");
-  document.getElementById("contador-productos").textContent = `${lista.length} productos`;
+  document.getElementById("contador-productos").textContent = `${lista.length} ${lista.length === 1 ? "insumo" : "insumos"}`;
 
   if (lista.length === 0) {
-    grid.innerHTML = `<p style="grid-column: 1 / -1; color: #7c6f66;">No se encontraron productos con esos filtros.</p>`;
+    grid.innerHTML = `<p style="grid-column: 1 / -1; color: #7c6f66;">No se encontraron insumos con esos filtros.</p>`;
     return;
   }
 
@@ -124,7 +124,7 @@ function renderizarTarjetas(lista) {
 
       <div class="prod-footer">
         <span class="prod-pct">${esc(textoNivel(p.semaforo))}</span>
-        <button type="button" class="prod-link" onclick="verDetalleProducto(${Number(p.id)})">Consultar detalle →</button>
+        <button type="button" class="prod-link" onclick="verDetalleProducto(${Number(p.id)})">Ver detalle →</button>
       </div>
     </article>
   `).join("");

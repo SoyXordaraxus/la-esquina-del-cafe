@@ -26,7 +26,7 @@ function botonAccion(item) {
 async function cargarPanelPrincipal() {
   try {
     const res = await fetch(API_URL);
-    if (!res.ok) throw new Error("Error al consultar la API");
+    if (!res.ok) throw new Error("No se pudo cargar el panel principal");
     const data = await res.json();
     const m = data.metricas;
 

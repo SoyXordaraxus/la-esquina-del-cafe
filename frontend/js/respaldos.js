@@ -10,7 +10,7 @@ async function cargarEstado() {
   try {
     const resp = await fetch(`${API_BKP}/estado`);
     const data = await leerJsonSeguro(resp);
-    if (!resp.ok) throw new Error(mensajeError(data, "No se pudo consultar el estado de los respaldos.", resp.status));
+    if (!resp.ok) throw new Error(mensajeError(data, "No se pudo obtener el estado de los respaldos.", resp.status));
 
     document.getElementById("lbl-hora-programada").textContent = `${data.hora_programada} (hora del negocio)`;
     document.getElementById("lbl-proximo-bkp").textContent = data.proximo_pendiente

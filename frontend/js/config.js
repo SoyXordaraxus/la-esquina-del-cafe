@@ -119,7 +119,7 @@ const CAMPOS_API = {
   nombre: ["El nombre", "m"], categoria: ["La categoría", "f"],
   unidad_medida: ["La unidad base", "f"], unidad_compra: ["La unidad de compra", "f"],
   factor_conversion: ["El factor de conversión", "m"], minimo_reposicion: ["El mínimo de reposición", "m"],
-  es_perecedero: ["El campo perecedero", "m"], precio_venta: ["El precio de venta", "m"],
+  es_perecedero: ["El dato «perecedero»", "m"], precio_venta: ["El precio de venta", "m"],
   receta: ["La receta", "f"], cantidad_necesaria: ["La cantidad de la receta", "f"],
   id_insumo: ["El insumo", "m"], id_proveedor: ["El proveedor", "m"], id_lote: ["El lote", "m"],
   id_producto: ["El producto", "m"], cantidad: ["La cantidad", "f"],
@@ -146,7 +146,7 @@ function _campoApi(loc) {
   const partes = (Array.isArray(loc) ? loc : []).filter(p => !["body", "query", "path"].includes(p));
   const clave = [...partes].reverse().find(p => typeof p === "string");
   if (clave && CAMPOS_API[clave]) return CAMPOS_API[clave];
-  if (clave) return [`El campo «${clave.replace(/_/g, " ")}»`, "m"];
+  if (clave) return [`El dato «${clave.replace(/_/g, " ")}»`, "m"];
   return ["El dato enviado", "m"];
 }
 

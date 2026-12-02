@@ -66,6 +66,11 @@ se usa desde el navegador.
 | Bitácora (`bitacora.html`) | Registro de solo lectura de inicios de sesión, cambios de catálogo, ventas, cancelaciones, devoluciones, cortes, mermas, respaldos, etc. La base de datos rechaza cualquier modificación o borrado (triggers). | RF 13 |
 | Respaldos (`respaldos.html`) | Respaldo `.sql` manual, diario a una hora programada y al cerrar el sistema; copia a unidad externa e histórico de 30 días. | RF 21 |
 
+Todos los textos, menús y alertas usan el vocabulario del negocio (insumo, receta, comanda,
+merma, lote) y nunca los términos técnicos tabla, campo, consulta, llave ni índice (RNF 4);
+en el Semáforo los insumos se llaman «insumos» (producto es lo que se vende).
+`prueba_terminologia.py` lo revisa en todo el frontend y en los mensajes del backend.
+
 ### Devolución de productos y corte de caja (RF 9)
 
 - **Devolver productos** (Ventas → Devolver, solo Administrador): se eligen los renglones y
@@ -617,6 +622,7 @@ se prueban con Node si está instalado (si no, esas comprobaciones se omiten).
 | `prueba_semaforo_umbrales.py` | Semáforo con el porcentaje sin redondear: 2500/2499 → amarillo, 120 % exacto → amarillo, 2500/2079 (120.25 %) → verde; mínimo 0 según SRS v1.2. |
 | `prueba_seed.py` | Datos iniciales: un insumo por concepto, Panqué de mantequilla, recetas coherentes y ventas reales. |
 | `prueba_stock_insuficiente.py` | Cobro con stock insuficiente -> 409 sin efectos; cobros simultáneos sin vender de más (SQLite y MySQL); "Ajustar comanda" (RF 7). |
+| `prueba_terminologia.py` | Ningún texto visible del frontend (texto y atributos visibles de los `.html`, cadenas de los `.js`) ni mensaje del backend usa tabla, campo, consulta/consultar, llave o índice, con cualquier mayúscula o acento (ids y clases no cuentan); en el Semáforo no aparece «producto(s)» (RNF 4). |
 | `prueba_unidad_base_insumo.py` | La unidad base de un insumo con lotes, recetas o movimientos no se puede cambiar (409 que sugiere crear un insumo nuevo); selector deshabilitado en `insumos.js`. |
 | `prueba_unidades_recepcion.py` | Recepción solo acepta la unidad base, su múltiplo (kg↔g, L↔ml) o la unidad de compra del catálogo; 2 cja de "Vasos 12 oz" = 100 pza, leche con kg → 400; selector de recepcion.js con las unidades del insumo. |
 | `prueba_unidades_selectores.py` | Unidad base visible en los selectores de insumo de recetas, recepción y mermas. |
