@@ -134,7 +134,7 @@ const raiz = process.argv[process.argv.length - 1];
 const elementos = {}, oyentes = {}, peticiones = [];
 const el = id => elementos[id] = elementos[id] || { id, innerHTML: "", value: "", textContent: "", style: {}, required: false,
   addEventListener(t, f) { (oyentes[id + ":" + t] = oyentes[id + ":" + t] || []).push(f); }, reset() {}, focus() {} };
-const ctx = { console, URLSearchParams, setTimeout() {}, peticiones, elementos,
+const ctx = { console, URLSearchParams, setTimeout() {}, setInterval() {}, zonaNegocio: () => "America/Mexico_City", peticiones, elementos,
   document: { addEventListener(t, f) { if (t === "DOMContentLoaded") ctx.alCargar = f; }, getElementById: el },
   window: { location: { search: "" } },
   fetch: async (u, o = {}) => { peticiones.push({ u, o }); return { ok: true, status: 201, json: async () => ({ insumos: [], proveedores: [], lotes: [], mermas: [], mensaje: "ok", codigo_lote: "X" }) }; },

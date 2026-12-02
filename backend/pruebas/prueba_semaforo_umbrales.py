@@ -37,7 +37,9 @@ CASOS = [
     (1253, 1250, "amarillo", 100, "100.24 % -> amarillo aunque se muestre 100 %"),
     (1505, 1250, "verde", 120, "120.4 % -> verde aunque se muestre 120 %"),
     (0, 100, "rojo", 0, "sin existencias -> rojo"),
-    (5, 0, "rojo", 100, "mínimo 0 -> se conserva el comportamiento anterior (100 %, rojo)"),
+    # SRS v1.2 (RI 3 / RF 10): con mínimo 0 hay existencias suficientes si hay alguna; sin porcentaje
+    (5, 0, "verde", None, "mínimo 0 con existencias -> verde, sin porcentaje (antes rojo 100 %)"),
+    (0, 0, "rojo", None, "mínimo 0 sin existencias -> rojo (0 <= 0)"),
 ]
 for actual, minimo, color, mostrado, nota in CASOS:
     r = calcular_estado_semaforo(actual, minimo)

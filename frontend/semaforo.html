@@ -211,7 +211,7 @@
       <section class="pantalla">
 
         <h1>Inventario</h1>
-        <p class="subtitulo">Consulta de existencias y niveles mínimos por producto.</p>
+        <p class="subtitulo">Existencias y niveles mínimos de cada insumo.</p>
 
         <!-- Filtros superiores -->
         <div class="inv-filtros">
@@ -230,8 +230,8 @@
           </div>
 
           <div class="filtro-grupo">
-            <label for="buscador-producto">Buscar producto</label>
-            <input type="text" id="buscador-producto" placeholder="Nombre del producto o código de producto" oninput="aplicarFiltros()">
+            <label for="buscador-producto">Buscar insumo</label>
+            <input type="text" id="buscador-producto" placeholder="Nombre o código del insumo" oninput="aplicarFiltros()">
           </div>
         </div>
 
@@ -264,7 +264,7 @@
 
         <!-- Contador y nota -->
         <div class="inv-meta">
-          <strong id="contador-productos">0 productos</strong>
+          <strong id="contador-productos">0 insumos</strong>
           <span>Cantidades expresadas en unidades base</span>
         </div>
 
@@ -278,7 +278,7 @@
   <!-- Modal de detalle rápido -->
   <div class="modal-fondo" id="modal-detalle-producto" role="dialog" aria-modal="true" aria-hidden="true">
     <div class="modal">
-      <h2 id="modal-prod-titulo">Detalle del producto</h2>
+      <h2 id="modal-prod-titulo">Detalle del insumo</h2>
       <div id="modal-prod-contenido" style="margin: 1rem 0; line-height: 1.6;"></div>
       <div class="modal-acciones">
         <button type="button" class="btn btn-primario" onclick="cerrarModal('modal-detalle-producto')">Cerrar</button>

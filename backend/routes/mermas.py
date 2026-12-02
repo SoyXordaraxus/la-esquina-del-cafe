@@ -31,7 +31,7 @@ class RegistroMermaSchema(BaseModel):
     motivo: str
     notas: Optional[str] = None
     id_usuario: Optional[int] = None          # se ignora: el rol se toma de la sesión (RF 11.1)
-    password_admin: Optional[str] = None      # requerida si la merma supera $100 y la registra un Cajero
+    password_admin: Optional[str] = None      # requerida si la merma supera $100 (cualquier rol, RF 11.1)
 
 
 @router.get("/mermas")

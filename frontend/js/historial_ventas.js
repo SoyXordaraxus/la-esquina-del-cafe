@@ -20,10 +20,12 @@ let cancelacionEnCurso = false;
 let devolucionEnCurso = false;
 let corteEnCurso = false;
 
+// RF 7 CA2 / RF 9 CA3 (SRS v1.2): nombres de los estados en pantalla. Solo cambia la etiqueta;
+// en la base siguen completada / devolucion_parcial / devuelta / cancelada.
 const ESTADOS_VENTA = {
-  completada: { texto: "Completada", clase: "badge-verde" },
-  devolucion_parcial: { texto: "Devolución parcial", clase: "badge-amarillo" },
-  devuelta: { texto: "Devuelta", clase: "badge-gris" },
+  completada: { texto: "Finalizada", clase: "badge-verde" },
+  devolucion_parcial: { texto: "Con devolución", clase: "badge-amarillo" },
+  devuelta: { texto: "Con devolución (total)", clase: "badge-gris" },
   cancelada: { texto: "Cancelada", clase: "badge-rojo" },
 };
 
@@ -122,11 +124,11 @@ async function cargarVentas(fecha) {
   let ventas;
   try {
     const resp = await fetch(url);
-    if (!resp.ok) throw new Error(mensajeError(await leerJson(resp), "No se pudo consultar el historial.", resp.status));
+    if (!resp.ok) throw new Error(mensajeError(await leerJson(resp), "No se pudo cargar el historial.", resp.status));
     ventas = await resp.json();
   } catch (e) {
     cuerpo.innerHTML = `<tr><td colspan="7" class="vacio">Sin datos</td></tr>`;
-    mostrarError("error-ventas", mensajeExcepcion(e, "No se pudo consultar el historial."));
+    mostrarError("error-ventas", mensajeExcepcion(e, "No se pudo cargar el historial."));
     return;
   }
 
@@ -169,7 +171,7 @@ async function cargarVentas(fecha) {
 async function obtenerVenta(idVenta) {
   const resp = await fetch(`${API_VENTAS}/${idVenta}`);
   const v = await leerJson(resp);
-  if (!resp.ok) throw new Error(mensajeError(v, "No se pudo consultar la venta.", resp.status));
+  if (!resp.ok) throw new Error(mensajeError(v, "No se pudo obtener la venta.", resp.status));
   return v;
 }
 
@@ -178,7 +180,7 @@ async function verDetalle(idVenta) {
   try {
     v = await obtenerVenta(idVenta);
   } catch (e) {
-    mostrarError("error-ventas", mensajeExcepcion(e, "No se pudo consultar la venta."));
+    mostrarError("error-ventas", mensajeExcepcion(e, "No se pudo obtener la venta."));
     return;
   }
   ventaPorDevolver = v;
@@ -282,7 +284,7 @@ async function abrirDevolucion(idVenta) {
   try {
     v = await obtenerVenta(idVenta);
   } catch (e) {
-    mostrarError("error-ventas", mensajeExcepcion(e, "No se pudo consultar la venta."));
+    mostrarError("error-ventas", mensajeExcepcion(e, "No se pudo obtener la venta."));
     return;
   }
   ventaPorDevolver = v;

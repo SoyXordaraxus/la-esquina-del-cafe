@@ -316,7 +316,7 @@ function ajustarComanda() {
   return enCola(async () => {
     const data = await validarComanda();
     if (!data) {
-      avisar("No se pudo consultar el inventario; intenta de nuevo.", "error");
+      avisar("No se pudo cargar el inventario; intenta de nuevo.", "error");
       return;
     }
     const porId = Object.fromEntries(comanda.map(item => [item.id_producto, item]));
@@ -585,10 +585,10 @@ async function abrirCorteCaja() {
   try {
     const resp = await fetch(`${API_URL}/corte`);
     const data = await resp.json().catch(() => ({}));
-    if (!resp.ok) throw new Error(mensajeError(data, "No se pudo consultar el corte de caja.", resp.status));
+    if (!resp.ok) throw new Error(mensajeError(data, "No se pudo obtener el corte de caja.", resp.status));
     corteCaja = data;
   } catch (e) {
-    avisar(mensajeExcepcion(e, "No se pudo consultar el corte de caja."), "error");
+    avisar(mensajeExcepcion(e, "No se pudo obtener el corte de caja."), "error");
     return;
   }
   const c = corteCaja;

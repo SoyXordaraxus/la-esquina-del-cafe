@@ -122,7 +122,7 @@ DIAS_ALERTA_URGENTE = 3       # urgente: vence en 3 días o menos
 DIAS_ALERTA_PREVENTIVA = 5    # preventivo: vence en 4 o 5 días
 NIVEL_CADUCADO, NIVEL_URGENTE, NIVEL_PREVENTIVO, NIVEL_NINGUNO = "caducado", "urgente", "preventivo", "ninguno"
 
-# RF 11, RF 11.1: motivos de merma y límite que exige contraseña de Administrador al Cajero
+# RF 11, RF 11.1: motivos de merma y límite que exige contraseña de Administrador (a cualquier rol)
 MOTIVOS_MERMA = ("Caducidad", "Derrame", "Error de preparación", "Daño en empaque")
 LIMITE_MERMA_SIN_AUTORIZACION = 100.00   # MXN
 
@@ -472,11 +472,12 @@ def _calcular_merma(db: Session, id_lote: int, cantidad: float, bloquear: bool =
 def previsualizar_merma(db: Session, usuario: Usuario, id_lote: int, cantidad: float) -> dict:
     """
     ¿Esta merma requerirá contraseña de Administrador? El límite vive solo aquí (backend).
-    RF 11.2: el costo solo se devuelve al Administrador; el Cajero recibe únicamente el aviso.
+    RF 11.1 (SRS v1.2): la contraseña se pide sin importar el rol de quien captura.
+    RF 11.2 / RI 4: el costo solo se devuelve al Administrador; el Cajero recibe únicamente el aviso.
     """
     _lote, _ins, costo = _calcular_merma(db, id_lote, cantidad)
     admin = es_administrador(usuario)
-    respuesta = {"requiere_autorizacion": (not admin) and costo > LIMITE_MERMA_SIN_AUTORIZACION,
+    respuesta = {"requiere_autorizacion": costo > LIMITE_MERMA_SIN_AUTORIZACION,
                  "limite": LIMITE_MERMA_SIN_AUTORIZACION}
     if admin:
         respuesta["costo"] = costo
@@ -491,8 +492,9 @@ def registrar_merma(db: Session, usuario: Usuario, id_lote: int, cantidad: float
     try:
         lote, ins, costo_perdida = _calcular_merma(db, id_lote, cantidad, bloquear=True)
         id_autorizador = None
-        # RF 11.1: Merma > $100.00 MXN requiere contraseña de Administrador si la registra un Cajero
-        if costo_perdida > LIMITE_MERMA_SIN_AUTORIZACION and not es_administrador(usuario):
+        # RF 11.1 (SRS v1.2): Merma > $100.00 MXN requiere contraseña de un Administrador activo,
+        # sin importar el rol de quien la captura (también el propio Administrador).
+        if costo_perdida > LIMITE_MERMA_SIN_AUTORIZACION:
             if not password_admin:
                 raise NoAutorizado("AUTORIZACION_REQUERIDA: Esta merma supera los $100.00 MXN y requiere contraseña de Administrador.")
             administradores = (
@@ -502,7 +504,7 @@ def registrar_merma(db: Session, usuario: Usuario, id_lote: int, cantidad: float
             )
             admin = next((a for a in administradores if verificar(password_admin.strip(), a.contrasena)), None)
             if not admin:
-                # 403 y no 401: el 401 significa "sesión vencida" y el frontend cerraría la sesión del cajero
+                # 403 y no 401: el 401 significa "sesión vencida" y el frontend cerraría la sesión
                 raise NoAutorizado("Contraseña de Administrador incorrecta. Operación anulada.")
             id_autorizador = admin.id_usuario
 

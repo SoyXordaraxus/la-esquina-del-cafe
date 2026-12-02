@@ -89,10 +89,10 @@ function aplicarFiltros() {
 
 function renderizarTarjetas(lista) {
   const grid = document.getElementById("grid-productos");
-  document.getElementById("contador-productos").textContent = `${lista.length} productos`;
+  document.getElementById("contador-productos").textContent = `${lista.length} ${lista.length === 1 ? "insumo" : "insumos"}`;
 
   if (lista.length === 0) {
-    grid.innerHTML = `<p style="grid-column: 1 / -1; color: #7c6f66;">No se encontraron productos con esos filtros.</p>`;
+    grid.innerHTML = `<p style="grid-column: 1 / -1; color: #7c6f66;">No se encontraron insumos con esos filtros.</p>`;
     return;
   }
 
@@ -123,11 +123,18 @@ function renderizarTarjetas(lista) {
       </div>
 
       <div class="prod-footer">
-        <span class="prod-pct">${esc(p.semaforo.porcentaje)}% del mínimo</span>
-        <button type="button" class="prod-link" onclick="verDetalleProducto(${Number(p.id)})">Consultar detalle →</button>
+        <span class="prod-pct">${esc(textoNivel(p.semaforo))}</span>
+        <button type="button" class="prod-link" onclick="verDetalleProducto(${Number(p.id)})">Ver detalle →</button>
       </div>
     </article>
   `).join("");
+}
+
+// RI 3: "85% del mínimo"; con umbral mínimo 0 no hay porcentaje (el backend manda null): "Sin mínimo"
+function textoNivel(semaforo) {
+  const pct = semaforo ? semaforo.porcentaje : null;
+  if (pct === null || pct === undefined || (semaforo && semaforo.sin_minimo)) return "Sin mínimo";
+  return `${pct}% del mínimo`;
 }
 
 function verDetalleProducto(id) {
@@ -139,7 +146,7 @@ function verDetalleProducto(id) {
     <p><strong>Categoría:</strong> ${esc(prod.categoria)} · ${esc(prod.subcategoria)}</p>
     <p><strong>Existencia actual:</strong> ${esc(prod.existencia_actual)} ${esc(prod.unidad)}</p>
     <p><strong>Existencia mínima:</strong> ${esc(prod.existencia_minima)} ${esc(prod.unidad)}</p>
-    <p><strong>Nivel actual:</strong> ${esc(prod.semaforo.porcentaje)}% del mínimo (${esc(prod.semaforo.etiqueta)})</p>
+    <p><strong>Nivel actual:</strong> ${esc(textoNivel(prod.semaforo))} (${esc(prod.semaforo.etiqueta)})</p>
   `;
   abrirModal("modal-detalle-producto");
 }

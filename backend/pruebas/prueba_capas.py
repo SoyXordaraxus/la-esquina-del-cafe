@@ -68,8 +68,9 @@ r = c.post("/api/almacen/mermas/previsualizar", headers=K, json={"id_lote": cafe
 ok(r.status_code == 200 and r.json()["requiere_autorizacion"] is False and "costo" not in r.json(),
    f"Cajero, merma de $35: no requiere autorización y tampoco trae costo -> {r.json()}")
 r = c.post("/api/almacen/mermas/previsualizar", headers=A, json={"id_lote": cafe["id_lote"], "cantidad": 600})
-ok(r.status_code == 200 and r.json()["costo"] == 210.0 and r.json()["requiere_autorizacion"] is False,
-   f"Administrador: ve el costo ($210.00) y no necesita autorización -> {r.json()}")
+# SRS v1.2, RF 11.1: la contraseña se pide sin importar el rol (antes el Admin quedaba exento)
+ok(r.status_code == 200 and r.json()["costo"] == 210.0 and r.json()["requiere_autorizacion"] is True,
+   f"Administrador: ve el costo ($210.00) y también requiere autorización -> {r.json()}")
 ok(r.json()["limite"] == LIMITE_MERMA_SIN_AUTORIZACION == 100.0, "el límite ($100) lo define el backend")
 r = c.post("/api/almacen/mermas/previsualizar", headers=K, json={"id_lote": cafe["id_lote"], "cantidad": 999999})
 ok(r.status_code == 400 and "saldo" in r.json()["detail"], f"cantidad mayor al saldo -> 400: {r.json().get('detail')}")
