@@ -1,5 +1,5 @@
 """
-Panel principal (02_Panel, RF 6.1, RF 10) — capa de API, solo Administrador.
+Panel principal (02_Panel, RI 1, RF 10) — capa de API, solo Administrador.
 
   GET /api/dashboard/resumen -> métricas del día y alertas con destino y nivel_alerta
 """

@@ -114,7 +114,7 @@ ok(r.status_code == 200, "reactivar a Andres funciona")
 
 # ---------------------------------------------------------------- frontend
 config = (RAIZ / "frontend" / "js" / "config.js").read_text(encoding="utf-8")
-politica = config[config.index("// RF 1.1: misma política"):]
+politica = config[config.index("// RNF 1: misma política"):]
 politica = politica[:politica.index("\n}\n") + 3]
 usuarios_lista = c.get("/api/admin/usuarios", headers=A).json()
 

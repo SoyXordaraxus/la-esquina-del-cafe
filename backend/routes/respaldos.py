@@ -1,5 +1,5 @@
 """
-Respaldos de la base de datos (RF 21) — capa de API, solo Administrador.
+Respaldos de la base de datos (RF 15) — capa de API, solo Administrador.
 La lógica (volcado, programador diario, unidad externa, retención) está en services/respaldos.py.
 
   GET  /api/admin/respaldos                      -> historial con folio, tipo y ubicación

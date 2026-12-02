@@ -207,7 +207,7 @@ function mensajeExcepcion(err, respaldo = "No se pudo completar la operación.")
 }
 
 
-// RF 1.1: misma política de contraseñas que el backend (solo como ayuda visual; el backend manda)
+// RNF 1: misma política de contraseñas que el backend (solo como ayuda visual; el backend manda)
 const MENSAJE_POLITICA_CONTRASENA = "La contraseña debe tener al menos 8 caracteres y usar solo letras y números " +
   "(sin símbolos ni espacios), con al menos una letra y un número.";
 

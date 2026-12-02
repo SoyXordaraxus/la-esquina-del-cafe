@@ -2,9 +2,9 @@
 Servicio de inventario (capa de Servicios, Diseño v2.1 Fig. 1).
 
   - Existencia vigente unificada (RF 10) y estado de cada lote (RF 5, RF 6).
-  - Recepción de lotes con conversión a unidad base (RF 2, RF 4, RF 18).
-  - Lista de lotes y alertas de caducidad con nivel_alerta (RF 6, RF 6.1).
-  - Mermas: previsualización, autorización > $100 y registro (RF 11, RF 11.1, RF 11.2).
+  - Recepción de lotes con conversión a unidad base (RF 2, RF 4, RNF 5).
+  - Lista de lotes y alertas de caducidad con nivel_alerta (RF 6, RI 1).
+  - Mermas: previsualización, autorización > $100 y registro (RF 11, RF 11.1, RI 4).
 Cada operación que escribe va en una transacción con su bitácora.
 
 Una sola definición de "lote vigente", que usan Semáforo, Caja, Panel y
@@ -110,7 +110,7 @@ def sincronizar_caducidades(db: Session, hoy: Optional[date] = None) -> int:
 
 
 # =====================================================================
-# Recepción de mercancía (RF 2, RF 4, RF 4.1, RF 18)
+# Recepción de mercancía (RF 2, RF 4, RF 4.1, RNF 5)
 # =====================================================================
 # Nota de recepción (opcional): RF 4 no la pide; se conserva en lote_insumo.numero_factura
 # porque el Diseño v2.1 define ese campo. Texto libre corto; puede repetirse (una misma factura
@@ -120,7 +120,7 @@ LARGO_MAX_NOTA = 30
 # RF 4: código de lote del proveedor: letras, números y guiones, de 3 a 30 caracteres.
 PATRON_LOTE = re.compile(r"^[A-Z0-9-]{3,30}$")
 
-# RF 6.1: alertas de caducidad
+# RI 1: alertas de caducidad
 DIAS_ALERTA_URGENTE = 3       # urgente: vence en 3 días o menos
 DIAS_ALERTA_PREVENTIVA = 5    # preventivo: vence en 4 o 5 días
 NIVEL_CADUCADO, NIVEL_URGENTE, NIVEL_PREVENTIVO, NIVEL_NINGUNO = "caducado", "urgente", "preventivo", "ninguno"
@@ -330,7 +330,7 @@ def registrar_entrada_lote(db: Session, id_usuario: int, id_insumo: int, codigo_
 
 
 # =====================================================================
-# Lotes y caducidades (RF 5, RF 6, RF 6.1)
+# Lotes y caducidades (RF 5, RF 6, RI 1)
 # =====================================================================
 def nivel_alerta(estado: str, dias_restantes: Optional[int]) -> str:
     """caducado | urgente (vence en <= 3 días) | preventivo (4 o 5 días) | ninguno. El frontend solo pinta."""
@@ -346,7 +346,7 @@ def nivel_alerta(estado: str, dias_restantes: Optional[int]) -> str:
 
 
 def listar_lotes(db: Session, incluir_costos: bool) -> dict:
-    """Lotes en orden PEPS. incluir_costos=False para el Cajero (RF 11.2: no ve montos)."""
+    """Lotes en orden PEPS. incluir_costos=False para el Cajero (RI 4: no ve montos)."""
     hoy = hoy_local()   # "vence hoy / mañana" según el calendario del negocio
     sincronizar_caducidades(db, hoy)
 
@@ -421,7 +421,7 @@ def resumen_caducidades(db: Session) -> dict:
 
 
 # =====================================================================
-# Mermas (RF 11, RF 11.1, RF 11.2, RF 14)
+# Mermas (RF 11, RF 11.1, RI 4, RF 14)
 # =====================================================================
 def es_administrador(usuario: Optional[Usuario]) -> bool:
     return usuario is not None and "admin" in (usuario.rol or "").lower()
@@ -470,7 +470,7 @@ def previsualizar_merma(db: Session, usuario: Usuario, id_lote: int, cantidad: f
     """
     ¿Esta merma requerirá contraseña de Administrador? El límite vive solo aquí (backend).
     RF 11.1 (SRS v1.2): la contraseña se pide sin importar el rol de quien captura.
-    RF 11.2 / RI 4: el costo solo se devuelve al Administrador; el Cajero recibe únicamente el aviso.
+    RI 4: el costo solo se devuelve al Administrador; el Cajero recibe únicamente el aviso.
     """
     _lote, _ins, costo = _calcular_merma(db, id_lote, cantidad)
     admin = es_administrador(usuario)
@@ -504,7 +504,7 @@ def clave_intentos_merma(id_usuario: int) -> str:
 def registrar_merma(db: Session, usuario: Usuario, id_lote: int, cantidad: float, motivo: str,
                     notas: Optional[str], password_admin: Optional[str]) -> dict:
     """
-    Baja del lote, merma, movimiento y bitácora en una transacción (RF 11, RF 11.1, RF 19).
+    Baja del lote, merma, movimiento y bitácora en una transacción (RF 11, RF 11.1, RNF 6).
     La contraseña de Administrador tiene el mismo límite que el login: 5 fallos en 15 min por
     usuario que captura -> 429 (MENSAJE_BLOQUEO) sin aplicar la merma. Cada fallo queda en la
     bitácora (AUTORIZACION_MERMA_FALLIDA; al bloquear, AUTORIZACION_MERMA_BLOQUEADA), nunca la
@@ -576,7 +576,7 @@ def registrar_merma(db: Session, usuario: Usuario, id_lote: int, cantidad: float
         if id_autorizador is not None:
             intentos_login.limpiar(clave)      # autorización correcta: el conteo vuelve a cero
         respuesta = {"mensaje": "Merma registrada y descontada del lote."}
-        # RF 11.2: el monto de la pérdida solo viaja al Administrador (el Cajero no ve costos)
+        # RI 4: el monto de la pérdida solo viaja al Administrador (el Cajero no ve costos)
         if es_administrador(usuario):
             respuesta["costo_perdida"] = costo_perdida
         return respuesta

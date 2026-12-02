@@ -79,7 +79,7 @@ function actualizarEstadoMenu() {
 }
 
 // ---------------------------------------------------------------
-// Disponibilidad en pantalla (RF 7.1). La calcula el backend con la comanda
+// Disponibilidad en pantalla (RI 2). La calcula el backend con la comanda
 // completa (POST /api/ventas/validar-comanda): los productos comparten insumos,
 // así que si la leche alcanza para 10 y ya hay 6 lattes, solo caben 4 capuchinos.
 // Aquí solo se pinta; el cobro vuelve a validar todo dentro de la transacción (RF 7).
@@ -126,7 +126,7 @@ function enCola(accion) {
   return colaComanda;
 }
 
-// Avisos no bloqueantes (toast de menu.js): no hay que cerrarlos, así no suman toques (RF 16)
+// Avisos no bloqueantes (toast de menu.js): no hay que cerrarlos, así no suman toques (RNF 3)
 function avisar(texto, tipo = "ok") {
   if (typeof mostrarToast === "function") mostrarToast(texto, tipo);
 }
@@ -368,7 +368,7 @@ function configurarEventos() {
   document.getElementById("btn-confirmar-corte").addEventListener("click", pedirConfirmacionCorteCaja);
   document.getElementById("corte-fisico-caja").addEventListener("input", mostrarDiferenciaCorte);
 
-  // RF 16: botones que cobran en un solo toque
+  // RNF 3: botones que cobran en un solo toque
   document.getElementById("btn-pago-exacto").addEventListener("click", () =>
     procesarVenta({ formaPago: "Efectivo", monto: calcularTotal() }));
   document.getElementById("btn-pago-tarjeta").addEventListener("click", () =>

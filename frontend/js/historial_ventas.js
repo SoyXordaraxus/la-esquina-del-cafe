@@ -234,7 +234,7 @@ async function verDetalle(idVenta) {
   abrirModal("modal-detalle-venta");
 }
 
-/* ---------- Motivos (catálogo, RF 18) ---------- */
+/* ---------- Motivos (catálogo, RNF 5) ---------- */
 async function cargarMotivos() {
   let motivos = ["Error de captura", "Devolución del cliente", "Producto en mal estado"];
   try {

@@ -1,5 +1,5 @@
 """
-Prueba de CP-NFUN-07 (RF 16): una venta de un solo producto se completa en máximo
+Prueba de CP-NFUN-07 (RNF 3): una venta de un solo producto se completa en máximo
 3 interacciones con cualquier forma de pago:
 
     producto -> Cobrar -> Pago exacto | Tarjeta | $50 / $100 / $200 / $500

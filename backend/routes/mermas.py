@@ -1,5 +1,5 @@
 """
-Mermas (RF 11, RF 11.1, RF 11.2) — capa de API/Controladores.
+Mermas (RF 11, RF 11.1, RI 4) — capa de API/Controladores.
 
   GET  /api/almacen/mermas               -> últimas mermas (el costo solo para el Administrador)
   POST /api/almacen/mermas/previsualizar -> {requiere_autorizacion, costo?}: el límite de $100 vive

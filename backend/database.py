@@ -25,7 +25,7 @@ engine = create_engine(
 # SQLite (plan B): el driver no abre la transacción hasta el primer INSERT/UPDATE e ignora
 # SELECT ... FOR UPDATE, así que dos cobros simultáneos podían leer el mismo saldo y
 # vender de más. Cada transacción empieza con BEGIN IMMEDIATE (bloqueo de escritura
-# desde el inicio): los cobros se serializan igual que con FOR UPDATE en MySQL (RF 7, RF 19).
+# desde el inicio): los cobros se serializan igual que con FOR UPDATE en MySQL (RF 7, RNF 6).
 if ES_SQLITE:
     @event.listens_for(engine, "connect")
     def _sqlite_sin_begin_automatico(conexion_dbapi, _registro):

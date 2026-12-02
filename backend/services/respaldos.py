@@ -1,5 +1,5 @@
 """
-Respaldos de la base de datos (RF 21).
+Respaldos de la base de datos (RF 15).
 
   - generar_respaldo(): volcado .sql en backups/ (MySQL o SQLite), copia a la unidad
     externa si está configurada y retención de 30 días en ambas carpetas.

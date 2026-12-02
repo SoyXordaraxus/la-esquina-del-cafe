@@ -2,8 +2,8 @@
 Servicio del Panel principal y del Semáforo de inventario (capa de Servicios, Diseño v2.1 Fig. 1).
 
   - resumen_dia(): ventas y tickets del día (netos de devoluciones, RF 9), mermas del mes y
-    alertas de existencias (RF 10) y de caducidad (RF 6.1) con su destino y nivel_alerta.
-  - inventario_semaforo(): existencia vigente contra el mínimo (RF 10, RF 10.1).
+    alertas de existencias (RF 10) y de caducidad (RI 1) con su destino y nivel_alerta.
+  - inventario_semaforo(): existencia vigente contra el mínimo (RF 10, RI 3).
 Solo lectura: no escribe en la base.
 """
 from datetime import timedelta
@@ -30,7 +30,7 @@ from services.venta_service import total_neto
 # ==========================================
 def resumen_dia(db: Session) -> dict:
     hoy = hoy_local()
-    limite_caducidad = hoy + timedelta(days=DIAS_ALERTA_PREVENTIVA)  # RF 6.1: alertas hasta 5 días
+    limite_caducidad = hoy + timedelta(days=DIAS_ALERTA_PREVENTIVA)  # RI 1: alertas hasta 5 días
 
     # Día y mes de calendario del negocio, convertidos a UTC para comparar
     inicio_dia, fin_dia = rango_utc(hoy)
@@ -170,11 +170,11 @@ def resumen_dia(db: Session) -> dict:
 
 
 # ==========================================
-# 2. SEMÁFORO DE INVENTARIO (RF 10, RF 10.1)
+# 2. SEMÁFORO DE INVENTARIO (RF 10, RI 3)
 # ==========================================
 def calcular_estado_semaforo(existencia_actual: float, existencia_minima: float) -> dict:
     """
-    RI 3 / RF 10.1: verde > 120 % del mínimo, amarillo > 100 % y hasta 120 %, rojo <= 100 %.
+    RI 3: verde > 120 % del mínimo, amarillo > 100 % y hasta 120 %, rojo <= 100 %.
     Con mínimo 0: verde si hay existencias, rojo si no (0 <= 0), porcentaje None ("Sin mínimo").
     Se clasifica con el porcentaje SIN redondear (antes 100.4 % se redondeaba a 100 y salía
     rojo, y 120.4 % salía amarillo); el redondeo es solo para mostrarlo. Decimal evita que el

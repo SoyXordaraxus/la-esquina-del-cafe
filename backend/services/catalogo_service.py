@@ -1,6 +1,6 @@
 """
 Servicio de catálogos (capa de Servicios, Diseño v2.1 Fig. 1): insumos (RF 2) y
-productos con su receta (RF 3), con las reglas de RF 14 y RF 18.
+productos con su receta (RF 3), con las reglas de RF 14 y RNF 5.
 
   - Editar no toca el estado; Desactivar/Activar es una operación aparte.
   - Eliminar solo si no hay historial; si lo hay -> Conflicto (409) que sugiere Desactivar.
@@ -47,7 +47,7 @@ def _plural(n: int, singular: str, plural: str) -> str:
 
 
 # =========================================================
-# 1. CATÁLOGO MAESTRO DE INSUMOS (RF 2, RF 14, RF 18)
+# 1. CATÁLOGO MAESTRO DE INSUMOS (RF 2, RF 14, RNF 5)
 #    Editar (PUT) no toca el estado. Desactivar/Activar: PATCH .../estado.
 #    Eliminar (DELETE) solo si el insumo no tiene historial; si lo tiene -> 409.
 #    Un insumo Inactivo no aparece en Recepción ni al armar recetas, pero sí
@@ -317,7 +317,7 @@ def eliminar_insumo(id_insumo: int, db: Session, admin: Usuario):
 
 
 # =========================================================
-# 2. PRODUCTOS Y RECETAS (RF 3, RF 14, RF 18)
+# 2. PRODUCTOS Y RECETAS (RF 3, RF 14, RNF 5)
 #    Mismo patrón que insumos: PUT no toca el estado, PATCH .../estado activa o
 #    desactiva, DELETE solo si el producto nunca se vendió (si no -> 409).
 #    Un producto activo no puede llevar insumos inactivos en su receta.

@@ -25,7 +25,7 @@ function obtenerLoteSeleccionado() {
 
 let consultaPrevia = 0;   // descarta respuestas viejas si el usuario sigue escribiendo
 
-// RF 11.1 / RF 11.2: el backend dice si la merma requerirá contraseña de Administrador;
+// RF 11.1 / RI 4: el backend dice si la merma requerirá contraseña de Administrador;
 // el costo solo llega si el usuario es Administrador (el límite de $100 vive en el backend).
 async function actualizarInfoLote() {
   const lote = obtenerLoteSeleccionado();

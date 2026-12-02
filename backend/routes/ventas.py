@@ -6,7 +6,7 @@ Capa de API/Controladores. Solo recibe, valida el formato y llama al servicio.
   GET  /api/ventas/productos-disponibles   -> catálogo para la pantalla Caja
   POST /api/ventas/validar-comanda         -> cuántas unidades más caben por producto y comanda ajustada
   POST /api/ventas/cobrar                  -> registra la venta (ACID + PEPS)
-  GET  /api/ventas/motivos-cancelacion     -> catálogo de motivos (RF 18)
+  GET  /api/ventas/motivos-cancelacion     -> catálogo de motivos (RNF 5)
   GET  /api/ventas/historial               -> lista de ventas (para ventas.html)
   GET  /api/ventas/resumen                 -> tarjetas: brutas, cancelaciones/devoluciones, netas
   GET  /api/ventas/corte?fecha=            -> corte de caja del día (efectivo esperado), Cajero o Admin
@@ -91,7 +91,7 @@ class RenglonDevolucion(BaseModel):
 
 
 class DevolucionEntrada(BaseModel):
-    motivo: str                                      # uno de MOTIVOS_CANCELACION (RF 18)
+    motivo: str                                      # uno de MOTIVOS_CANCELACION (RNF 5)
     renglones: List[RenglonDevolucion] = Field(min_length=1)
 
 
@@ -105,7 +105,7 @@ class CierreCorteEntrada(BaseModel):
 def productos_disponibles(db: Session = Depends(get_db)):
     """
     {"productos": [...], "stock_insumos": {id_insumo: cantidad}}. Cada producto trae
-    'disponible', 'max_porciones' y su 'receta' [{id_insumo, cantidad}] (RF 7.1).
+    'disponible', 'max_porciones' y su 'receta' [{id_insumo, cantidad}] (RI 2).
     """
     return listar_productos_disponibles(db)
 
@@ -118,7 +118,7 @@ class ComandaEntrada(BaseModel):
 def validar(datos: ComandaEntrada, db: Session = Depends(get_db)):
     """
     {"productos": {id: {max_adicional, disponible}}, "comanda_valida", "ajustada", "cambios"}.
-    La usa caja.js al agregar/quitar productos y en «Ajustar comanda» (RF 7, RF 7.1).
+    La usa caja.js al agregar/quitar productos y en «Ajustar comanda» (RF 7, RI 2).
     """
     return validar_comanda(db, [d.model_dump() for d in datos.detalles])
 
@@ -141,7 +141,7 @@ def cobrar(datos: CobroEntrada, db: Session = Depends(get_db), cajero: Usuario =
             monto_recibido=datos.monto_recibido,
             items=[d.model_dump() for d in datos.detalles],
         )
-        # RF 15: evidencia de que el cobro tarda menos de 2 s.
+        # RNF 2: evidencia de que el cobro tarda menos de 2 s.
         resultado["tiempo_ms"] = round((time.perf_counter() - inicio) * 1000, 1)
         return resultado
     except StockInsuficiente as error:
@@ -160,7 +160,7 @@ def cobrar(datos: CobroEntrada, db: Session = Depends(get_db), cajero: Usuario =
 
 @router.get("/motivos-cancelacion")
 def motivos_cancelacion():
-    """Opciones para el <select> de cancelación (sin texto libre, RF 18)."""
+    """Opciones para el <select> de cancelación (sin texto libre, RNF 5)."""
     return list(MOTIVOS_CANCELACION)
 
 

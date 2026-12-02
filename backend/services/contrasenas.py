@@ -58,7 +58,7 @@ def necesita_rehash(guardada: str) -> bool:
         return True
 
 
-# Política de contraseñas (RF 1.1): la usan el alta, la edición y la recuperación.
+# Política de contraseñas (RNF 1): la usan el alta, la edición y la recuperación.
 # "Alfanumérica" = solo letras (A-Z, a-z) y números: sin símbolos, espacios, ñ ni acentos.
 # Aplica al crear o cambiar una contraseña; las ya guardadas no se invalidan.
 MENSAJE_POLITICA = (

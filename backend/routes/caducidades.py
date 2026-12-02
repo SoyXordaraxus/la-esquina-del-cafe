@@ -2,8 +2,8 @@
 Lotes y caducidades (Recepción, Caducidades y Mermas los consultan) — capa de API.
 
   GET /api/almacen/lotes                -> lotes en orden PEPS con estado y nivel_alerta
-                                           (los costos solo se incluyen para el Administrador, RF 11.2)
-  GET /api/almacen/caducidades/resumen  -> número del badge de Caducidades (RF 6.1)
+                                           (los costos solo se incluyen para el Administrador, RI 4)
+  GET /api/almacen/caducidades/resumen  -> número del badge de Caducidades (RI 1)
 """
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session

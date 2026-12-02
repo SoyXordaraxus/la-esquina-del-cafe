@@ -1,5 +1,5 @@
 """
-Prueba de CP-NFUN-01 (RF 1.1): la contraseña es alfanumérica (solo letras y números),
+Prueba de CP-NFUN-01 (RNF 1): la contraseña es alfanumérica (solo letras y números),
 de al menos 8 caracteres, con al menos una letra y un número.
 
 Aplica igual en alta, edición y recuperación (backend), y como ayuda visual en

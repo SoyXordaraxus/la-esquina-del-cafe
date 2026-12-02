@@ -1,5 +1,5 @@
 """
-Prueba de los umbrales del semáforo de inventario (RF 10.1): se clasifica con el porcentaje
+Prueba de los umbrales del semáforo de inventario (RI 3): se clasifica con el porcentaje
 SIN redondear (> 120 verde, > 100 amarillo, <= 100 rojo) y se redondea solo para mostrarlo.
 
 Uso (desde backend/):  python3 pruebas/prueba_semaforo_umbrales.py

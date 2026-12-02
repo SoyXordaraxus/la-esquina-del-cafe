@@ -1,5 +1,5 @@
 """
-Inicio de sesión y recuperación de contraseña (RF 1, RF 1.1, RF 1.2) — capa de API.
+Inicio de sesión y recuperación de contraseña (RF 1, RNF 1, RF 1.1) — capa de API.
 Rutas públicas (sin token), salvo logout. La lógica está en services/usuario_service.py.
 
   POST /api/auth/login      -> token y datos de la sesión

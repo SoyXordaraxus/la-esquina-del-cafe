@@ -1,5 +1,5 @@
 """
-Prueba de: límite de la comanda según stock compartido (RF 7 / RF 7.1).
+Prueba de: límite de la comanda según stock compartido (RF 7 / RI 2).
 (La nota de recepción, antes "factura FAC-####", se prueba en prueba_nota_recepcion.py.)
 
 Uso (desde backend/):  python3 pruebas/prueba_caja_stock_factura.py

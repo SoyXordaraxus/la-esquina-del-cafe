@@ -1,5 +1,5 @@
 """
-Servicio de reportes (RF 12, RF 20) — capa de Servicios, Diseño v2.1 Fig. 1.
+Servicio de reportes (RF 12, RNF 7) — capa de Servicios, Diseño v2.1 Fig. 1.
 
 construir_datos_reporte() arma la estructura común de la vista previa, el PDF y el CSV
 (services/reportes_export.py los genera): ventas netas (con cancelaciones y devoluciones,
