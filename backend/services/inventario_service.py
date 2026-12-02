@@ -25,7 +25,8 @@ from sqlalchemy.orm import Session
 from models import Insumo, LoteInsumo, Merma, MovimientoInventario, Proveedor, Usuario
 from services.bitacora import registrar_bitacora
 from services.contrasenas import verificar
-from services.errores import Conflicto, DatosInvalidos, NoAutorizado, NoEncontrado
+from services import intentos_login
+from services.errores import Conflicto, DatosInvalidos, DemasiadosIntentos, NoAutorizado, NoEncontrado
 from services.estados import LOTE_AGOTADO, LOTE_CADUCADO, LOTE_VIGENTE
 from services.limites import CANTIDAD_LOTE_MAX, COSTO_UNITARIO_MAX, validar_dinero_calculado, validar_numero
 from services.tiempo import formato_local, hoy_local
@@ -484,11 +485,39 @@ def previsualizar_merma(db: Session, usuario: Usuario, id_lote: int, cantidad: f
     return respuesta
 
 
+def _bitacora_aparte(db: Session, id_usuario: int, accion: str, detalle: str) -> None:
+    """
+    Bitácora de un intento rechazado en su propio commit: la transacción de la merma se
+    deshace (rollback), pero el intento queda registrado. Nunca falla (como
+    usuario_service._registrar_intento_fallido).
+    """
+    try:
+        db.rollback()
+        registrar_bitacora(db, id_usuario, accion, detalle)
+        db.commit()
+    except Exception:
+        db.rollback()
+
+
+def clave_intentos_merma(id_usuario: int) -> str:
+    """Conteo de contraseñas de Administrador fallidas en Mermas, por usuario que captura
+    (independiente del conteo del inicio de sesión)."""
+    return f"merma:id:{id_usuario}"
+
+
 def registrar_merma(db: Session, usuario: Usuario, id_lote: int, cantidad: float, motivo: str,
                     notas: Optional[str], password_admin: Optional[str]) -> dict:
-    """Baja del lote, merma, movimiento y bitácora en una transacción (RF 11, RF 11.1, RF 19)."""
+    """
+    Baja del lote, merma, movimiento y bitácora en una transacción (RF 11, RF 11.1, RF 19).
+    La contraseña de Administrador tiene el mismo límite que el login: 5 fallos en 15 min por
+    usuario que captura -> 429 (MENSAJE_BLOQUEO) sin aplicar la merma. Cada fallo queda en la
+    bitácora (AUTORIZACION_MERMA_FALLIDA; al bloquear, AUTORIZACION_MERMA_BLOQUEADA), nunca la
+    contraseña. Una autorización correcta limpia el conteo.
+    """
     if motivo not in MOTIVOS_MERMA:
         raise DatosInvalidos("Motivo de merma no válido.")
+    id_capturista = usuario.id_usuario
+    clave = clave_intentos_merma(id_capturista)
     try:
         lote, ins, costo_perdida = _calcular_merma(db, id_lote, cantidad, bloquear=True)
         id_autorizador = None
@@ -497,6 +526,9 @@ def registrar_merma(db: Session, usuario: Usuario, id_lote: int, cantidad: float
         if costo_perdida > LIMITE_MERMA_SIN_AUTORIZACION:
             if not password_admin:
                 raise NoAutorizado("AUTORIZACION_REQUERIDA: Esta merma supera los $100.00 MXN y requiere contraseña de Administrador.")
+            # Bloqueado: no se revisa la contraseña (ni la correcta) hasta que pase la ventana
+            if intentos_login.esta_bloqueado(clave):
+                raise DemasiadosIntentos(intentos_login.MENSAJE_BLOQUEO)
             administradores = (
                 db.query(Usuario)
                 .filter(func.lower(Usuario.rol).like("%admin%"), func.lower(Usuario.estado) == "activo")
@@ -504,6 +536,18 @@ def registrar_merma(db: Session, usuario: Usuario, id_lote: int, cantidad: float
             )
             admin = next((a for a in administradores if verificar(password_admin.strip(), a.contrasena)), None)
             if not admin:
+                descripcion = (f"{ins.nombre if ins else 'Insumo'} · -{cantidad:g} {ins.unidad_medida if ins else ''} · "
+                               f"Lote {lote.codigo_lote} · {motivo}")
+                fallos = intentos_login.registrar_fallo(clave)
+                # Sin la contraseña escrita; en un commit aparte porque la merma se deshace
+                _bitacora_aparte(db, id_capturista, "AUTORIZACION_MERMA_FALLIDA",
+                                 f"Contraseña de Administrador incorrecta al autorizar la merma ({descripcion}); "
+                                 f"operación anulada (intento {fallos} de {intentos_login.MAX_INTENTOS} en 15 min)")
+                if fallos >= intentos_login.MAX_INTENTOS:
+                    _bitacora_aparte(db, id_capturista, "AUTORIZACION_MERMA_BLOQUEADA",
+                                     f"Autorización de mermas bloqueada 15 min por {fallos} contraseñas "
+                                     f"de Administrador incorrectas")
+                    raise DemasiadosIntentos(intentos_login.MENSAJE_BLOQUEO)
                 # 403 y no 401: el 401 significa "sesión vencida" y el frontend cerraría la sesión
                 raise NoAutorizado("Contraseña de Administrador incorrecta. Operación anulada.")
             id_autorizador = admin.id_usuario
@@ -533,6 +577,8 @@ def registrar_merma(db: Session, usuario: Usuario, id_lote: int, cantidad: float
                            f"{ins.nombre if ins else 'Insumo'} · -{cantidad:g} {ins.unidad_medida if ins else ''} · "
                            f"Lote {lote.codigo_lote} · {motivo}")
         db.commit()
+        if id_autorizador is not None:
+            intentos_login.limpiar(clave)      # autorización correcta: el conteo vuelve a cero
         respuesta = {"mensaje": "Merma registrada y descontada del lote."}
         # RF 11.2: el monto de la pérdida solo viaja al Administrador (el Cajero no ve costos)
         if es_administrador(usuario):

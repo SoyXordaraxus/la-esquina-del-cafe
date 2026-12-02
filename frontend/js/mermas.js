@@ -104,6 +104,15 @@ async function enviarMerma(payload) {
       abrirModal("modal-auth-admin");
       return false;
     }
+    // RF 11.1: 5 contraseñas de Administrador incorrectas en 15 min -> 429. El aviso se muestra
+    // dentro del modal de contraseña (la merma no se aplicó).
+    if (resp.status === 429 && payload.password_admin) {
+      document.getElementById("pass-admin-modal").value = "";
+      const errModal = document.getElementById("error-modal-admin");
+      errModal.textContent = mensajeError(data, "Demasiados intentos, espera unos minutos.", 429);
+      errModal.style.display = "block";
+      return false;
+    }
     throw new Error(mensajeError(data, "No se pudo registrar la merma.", resp.status));
   }
 
