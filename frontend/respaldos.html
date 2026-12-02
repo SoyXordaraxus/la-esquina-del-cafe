@@ -23,6 +23,11 @@
     @media (max-width: 750px) { .estado-grid { grid-template-columns: minmax(0, 1fr); } }
     .estado-box .etiqueta { font-size:0.84rem; color:var(--texto-suave); }
     .estado-box .valor { margin-top:6px; }
+    .config-grid { display:grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap:18px; }
+    @media (max-width: 750px) { .config-grid { grid-template-columns: minmax(0, 1fr); } }
+    .config-fila { display:flex; gap:10px; margin-top:6px; }
+    .config-fila input[type="text"] { flex:1; min-width:0; }
+    .config-ayuda { font-size:0.82rem; color:var(--texto-suave); margin-top:6px; }
   </style>
 </head>
 <body>
@@ -61,6 +66,29 @@
             <span class="etiqueta">Unidad externa</span>
             <div class="valor"><span class="badge" id="lbl-unidad-externa">—</span></div>
           </div>
+        </div>
+
+        <div class="card" style="margin-bottom:18px;" id="card-programacion">
+          <h2 style="margin-top:0; font-size:1.12rem;">Programación de copias</h2>
+          <div class="config-grid">
+            <div>
+              <label for="input-hora-respaldo"><strong>Hora del respaldo diario</strong></label>
+              <div class="config-fila">
+                <input type="time" id="input-hora-respaldo" required>
+                <button type="button" class="btn btn-primario" id="btn-guardar-hora">Guardar</button>
+              </div>
+              <div class="config-ayuda">Si el equipo está apagado a esa hora, la copia se hace en cuanto se vuelva a abrir el sistema.</div>
+            </div>
+            <div>
+              <label for="input-ruta-externa"><strong>Carpeta de la unidad externa</strong></label>
+              <div class="config-fila">
+                <input type="text" id="input-ruta-externa" maxlength="255" placeholder="Ejemplo: E:\RespaldosCafe">
+                <button type="button" class="btn btn-primario" id="btn-guardar-ruta">Guardar</button>
+              </div>
+              <div class="config-ayuda">Déjala vacía para guardar las copias solo en este equipo.</div>
+            </div>
+          </div>
+          <div id="msg-config" style="display:none; margin-top:12px;"></div>
         </div>
 
         <div class="card" style="margin-bottom:18px; display:flex; gap:12px; flex-wrap:wrap; align-items:center; justify-content:space-between;">

@@ -221,8 +221,9 @@ y que la base tenga datos; luego arranca el servidor en el puerto 8000 y abre el
 <http://127.0.0.1:8000/login.html>. Si algo falla, muestra el motivo en español y espera una
 tecla antes de cerrar la ventana.
 
-Para apagar el sistema presiona **Ctrl+C** en la ventana negra (así se genera el respaldo
-"al cerrar"; si cierras la ventana con la X, ese respaldo no se hace).
+Para apagar el sistema presiona **Ctrl+C** en la ventana negra. El respaldo "al cerrar" se
+genera tanto con Ctrl+C como al cerrar la ventana con la X, al cerrar sesión o al apagar
+Windows (en esos casos Windows da unos 5 segundos; la copia se hace en ese tiempo).
 
 La documentación interactiva del API queda en <http://127.0.0.1:8000/docs>.
 
@@ -397,8 +398,8 @@ En Windows se escriben en `.env` (ver `.env.ejemplo`); en Linux/macOS se exporta
 | `CODIGO_MAESTRO` | Código para recuperar contraseñas desde el login. Si no se define, se genera uno aleatorio en el primer arranque, se muestra una sola vez en la consola y se guarda en `backend/.codigo_maestro`. Los valores de ejemplo publicados se ignoran. | aleatorio local | `EJEMPLO-NO-FUNCIONA` (ficticio, se ignora) |
 | `TZ_NEGOCIO` | Zona horaria del negocio: define "hoy", los filtros por día y las horas mostradas. En la base todo se guarda en UTC. | `America/Mexico_City` | `America/Monterrey` |
 | `SESION_HORAS` | Horas que dura una sesión antes de pedir login otra vez. | `12` | `8` |
-| `HORA_RESPALDO` | Hora del respaldo diario (`HH:MM`, hora del negocio). Si el equipo está apagado a esa hora, el respaldo se hace al arrancar. Un valor inválido usa 23:00. | `23:00` | `22:30` |
-| `RUTA_RESPALDO_EXTERNO` | Carpeta de la unidad externa donde se copia cada respaldo, con retención de 30 días. **La carpeta debe existir**: no se crea sola, para no escribir en el disco interno cuando la USB no está conectada. Si no está definida o no está disponible, el respaldo queda solo en local y se registra un aviso. | sin definir | `E:\RespaldosCafe` · `/media/usb/respaldos` |
+| `HORA_RESPALDO` | Hora del respaldo diario (`HH:MM`, hora del negocio). Si el equipo está apagado a esa hora, el respaldo se hace al arrancar. Un valor inválido usa 23:00. **La hora guardada desde la pantalla Respaldos tiene prioridad.** | `23:00` | `22:30` |
+| `RUTA_RESPALDO_EXTERNO` | Carpeta de la unidad externa donde se copia cada respaldo, con retención de 30 días. **La carpeta debe existir**: no se crea sola, para no escribir en el disco interno cuando la USB no está conectada. Si no está definida o no está disponible, el respaldo queda solo en local y se registra un aviso. **La carpeta guardada desde la pantalla Respaldos tiene prioridad.** | sin definir | `E:\RespaldosCafe` · `/media/usb/respaldos` |
 | `PUERTO` | Puerto del servidor (`iniciar.bat` e `iniciar.sh`). Las páginas servidas por el sistema llaman al API en su mismo origen, así que funciona con cualquier puerto; el 8000 fijo de `config.js` solo se usa al abrir el HTML con doble clic (`file://`) o con un servidor estático externo. | `8000` | `8080` |
 | `HOST` | Interfaz donde escucha el servidor (solo `iniciar.bat`; `iniciar.sh` usa `0.0.0.0`). Con `0.0.0.0` se puede entrar desde otros equipos de la red. | `127.0.0.1` | `0.0.0.0` |
 
@@ -620,7 +621,7 @@ se prueban con Node si está instalado (si no, esas comprobaciones se omiten).
 | `prueba_recepcion_validaciones.py` | Recepción rechaza costo negativo y proveedor inexistente (400, sin crear lote); costo 0 y sin proveedor sí se aceptan. |
 | `prueba_reiniciar.py` | `preparar.py reiniciar` sobre una base con datos viejos: pide SI, respaldo previo, seed nuevo (Panqué y sus 4 insumos, sin insumos duplicados) y no borra respaldos existentes. |
 | `prueba_reportes.py` | Reportes PDF y CSV de ventas, consumo y mermas (RF 12). |
-| `prueba_respaldos.py` | Respaldo diario programado, recuperación al arrancar, sin duplicados, unidad externa, retención de 30 días, folio y endpoint de estado (RF 21). |
+| `prueba_respaldos.py` | Respaldo diario programado, recuperación del diario perdido (al arrancar y al día siguiente antes de la hora), sin duplicados, unidad externa, retención de 30 días, folio, endpoint de estado, hora y unidad externa elegidas en la pantalla (archivo local, prioridad, validación HH:MM, bitácora) y respaldo al cerrar sin duplicarse (manejador de consola de Windows + shutdown) (RF 15). |
 | `prueba_respaldos_texto.py` | La pantalla de Respaldos no usa términos técnicos (.SQL, tablas). |
 | `prueba_semaforo_minimo_cero.py` | Umbral mínimo 0: con existencias → verde, sin existencias → rojo, sin porcentaje («Sin mínimo» en `semaforo.js`); rojo en el Semáforo ⇔ stock bajo en el Panel (RI 3, RF 10). |
 | `prueba_semaforo_umbrales.py` | Semáforo con el porcentaje sin redondear: 2500/2499 → amarillo, 120 % exacto → amarillo, 2500/2079 (120.25 %) → verde; mínimo 0 según SRS v1.2. |
@@ -681,16 +682,38 @@ La existencia vigente (Inventario, Caja, Panel y Caducidades) se calcula en un s
 `RUTA_RESPALDO_EXTERNO` apunta a una carpeta existente, cada respaldo también se copia ahí.
 En ambas carpetas se borran solos los respaldos de más de 30 días.
 
-**Cuándo se generan:**
+**Cuándo se generan (RF 15):**
 
-- **Diario**, a la hora `HORA_RESPALDO` (23:00 por omisión). Si la computadora estaba apagada a
-  esa hora, se hace al arrancar el sistema. Nunca se genera más de uno por día.
-- **Al cerrar el sistema** (Ctrl+C en la ventana del servidor).
+- **Diario**, a la hora programada (23:00 por omisión). Cada minuto, y al arrancar, el sistema
+  calcula el último horario programado que ya pasó (hoy a esa hora si ya pasó; si no, ayer a esa
+  hora) y, si no hay un respaldo diario hecho desde ese momento, lo genera. Así se recupera el
+  diario perdido aunque la computadora haya estado apagada a la hora programada, incluso si se
+  enciende al día siguiente antes de la hora (después, a la hora de ese día, se hace el de hoy).
+  No se duplica: un candado de hilo + un candado de archivo (`backups/.respaldo_diario.lock`)
+  evitan que dos procesos lo generen a la vez. En una instalación nueva, sin ningún diario, el
+  primero se hace al arrancar.
+- **Al cerrar el sistema**: con Ctrl+C (evento shutdown) y, en Windows, también al cerrar la
+  ventana de la consola con la X, cerrar sesión o apagar el equipo (`SetConsoleCtrlHandler` con
+  `ctypes`, sin dependencias nuevas; la copia se hace en los ~5 s que da Windows). Se genera una
+  sola vez por arranque: si ya la hizo el cierre de la ventana, el shutdown no la repite. En
+  Linux/Codespaces solo aplica Ctrl+C.
 - **Manual**, con el botón "Respaldar base de datos ahora" en la pantalla Respaldos.
 
-La pantalla Respaldos muestra la hora programada, el próximo respaldo, el último diario, el
-estado de la unidad externa y el historial con folio fijo (`BKP-20261122-230000-D`), tipo,
-ubicación y descarga del `.sql`.
+**Hora programada y unidad externa desde la pantalla.** En Respaldos > *Programación de copias*
+el Administrador elige la hora del diario (`HH:MM`) y la carpeta de la unidad externa; cada cambio
+pide confirmación y queda en la bitácora (`RESPALDO_HORA_CAMBIADA`, `RESPALDO_RUTA_EXTERNA`). Se
+guardan en el archivo local `backend/.config_respaldos.json` (no se sube a git; no se usa la base
+de datos), que se lee en cada uso, así que no hace falta reiniciar. Prioridad: lo guardado en la
+pantalla > `HORA_RESPALDO` / `RUTA_RESPALDO_EXTERNO` > 23:00 / sin unidad. Si la carpeta no existe
+(USB desconectada), se guarda igual y la pantalla avisa que la unidad no está disponible: las
+copias quedan solo en local hasta que se conecte (CA2). Dejar la carpeta vacía en la pantalla
+desactiva la unidad externa aunque exista `RUTA_RESPALDO_EXTERNO`.
+API: `PUT /api/admin/respaldos/hora` (`{"hora": "08:30"}`) y
+`PUT /api/admin/respaldos/unidad-externa` (`{"ruta": "E:\\RespaldosCafe"}`), solo Administrador.
+
+La pantalla Respaldos muestra la hora programada, el próximo respaldo (o "pendiente" si se
+perdió el último), el último diario, el estado de la unidad externa y el historial con folio
+fijo (`BKP-20261122-230000-D`), tipo, ubicación y descarga del `.sql`.
 
 **Restaurar un respaldo en MySQL.** El archivo trae la estructura (`DROP TABLE` + `CREATE TABLE`)
 y los datos de las 14 tablas, pero no crea la base. Primero apaga el sistema (Ctrl+C), luego:
@@ -764,10 +787,11 @@ Recarga sin caché con **Ctrl+Shift+R** (Cmd+Shift+R en Mac). Las páginas `.htm
 en caché, pero los `.js` y `.css` sí.
 
 **"Unidad externa no disponible" en Respaldos**
-La carpeta de `RUTA_RESPALDO_EXTERNO` no existe o la USB no está conectada (o cambió de letra,
-por ejemplo de `E:` a `F:`). Conecta la unidad y crea la carpeta (`mkdir E:\RespaldosCafe`).
-Mientras tanto los respaldos se siguen guardando en `backend/backups/`. Después de cambiar
-`.env`, reinicia el sistema.
+La carpeta configurada (en la pantalla Respaldos o en `RUTA_RESPALDO_EXTERNO`) no existe o la
+USB no está conectada (o cambió de letra, por ejemplo de `E:` a `F:`). Conecta la unidad y crea
+la carpeta (`mkdir E:\RespaldosCafe`), o corrige la ruta en la pantalla Respaldos (no hace falta
+reiniciar). Mientras tanto los respaldos se siguen guardando en `backend/backups/`. Si la cambias
+en `.env`, reinicia el sistema.
 
 ---
 
@@ -798,4 +822,5 @@ Mientras tanto los respaldos se siguen guardando en `backend/backups/`. Después
 - `venv/`, `__pycache__/`, `*.pyc`.
 - Bases de datos `*.db` (SQLite).
 - `backend/backups/`: los respaldos contienen todos los datos del negocio.
+- `backend/.config_respaldos.json`: hora y unidad externa de los respaldos de esta instalación.
 - `.vscode/` y otras configuraciones personales del editor.

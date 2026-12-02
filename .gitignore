@@ -13,3 +13,7 @@ PROMPT_MAESTRO_correcciones.md
 # Secretos locales generados al arrancar (clave de sesión y código maestro)
 backend/.clave_sesion
 backend/.codigo_maestro
+
+# Configuración local de respaldos (hora y unidad externa elegidas en la pantalla Respaldos)
+backend/.config_respaldos.json
+backend/.config_respaldos.json.tmp

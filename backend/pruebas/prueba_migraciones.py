@@ -136,6 +136,7 @@ from main import app  # noqa: E402
 from services import respaldos  # noqa: E402
 
 respaldos.CARPETA_BACKUPS = Path(tempfile.mkdtemp())   # el arranque/cierre no toca backend/backups
+respaldos.ARCHIVO_CONFIG = respaldos.CARPETA_BACKUPS / ".config_respaldos.json"   # ni la configuración real
 
 with TestClient(app) as c:    # con "with" corre el arranque (main.py aplica migraciones otra vez)
     r = c.post("/api/auth/login", json={"usuario": "admin@viejo.mx", "contrasena": "admin123"})

@@ -6,7 +6,7 @@ from fastapi.responses import JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.exc import DataError
 
-from database import SessionLocal, engine
+from database import engine
 from migraciones import aplicar_migraciones
 from services.errores import ErrorNegocio
 from routes import (
@@ -98,33 +98,27 @@ def revisar_caducidades_al_iniciar():
         logger.exception("No se pudo iniciar la revisión de caducidades")
 
 
-# RF 21: respaldo diario programado (hilo daemon). La primera revisión es inmediata:
-# si ya pasó HORA_RESPALDO y no hay respaldo diario de hoy, se genera al arrancar.
+# RF 15: respaldo diario programado (hilo daemon). La primera revisión es inmediata: si
+# no hay respaldo diario desde el último horario programado (p. ej. la laptop estaba
+# apagada a esa hora), se genera al arrancar. En Windows se registra además el respaldo
+# al cerrar la ventana de la consola, cerrar sesión o apagar (no pasan por shutdown).
 @app.on_event("startup")
 def iniciar_respaldo_diario():
+    respaldos.reiniciar_cierre()
     try:
         respaldos.iniciar_programador()
     except Exception:
         logger.exception("No se pudo iniciar el respaldo diario programado")
+    respaldos.registrar_manejador_consola()
 
 
-# RF 21: Respaldo automático al cerrarse el servidor
+# RF 15: respaldo automático al cerrarse el servidor (una sola vez: si ya lo hizo el
+# manejador de consola de Windows, aquí se omite)
 @app.on_event("shutdown")
 def respaldo_al_cerrar():
     revision_caducidades.detener_programador()
     respaldos.detener_programador()
-    db = SessionLocal()
-    try:
-        admin = respaldos.primer_admin(db)
-        if admin is None:
-            logger.warning("Respaldo al cerrar omitido: no existe ningún usuario Administrador.")
-            return
-        resultado = respaldos.generar_respaldo(db, tipo="auto_cierre", id_usuario=admin.id_usuario)
-        logger.info("Respaldo al cerrar: %s", resultado["archivo"])
-    except Exception:
-        logger.exception("No se pudo generar el respaldo automático al cerrar el servidor")
-    finally:
-        db.close()
+    respaldos.respaldo_al_cerrar(origen="shutdown")
 
 
 @app.get("/", include_in_schema=False)

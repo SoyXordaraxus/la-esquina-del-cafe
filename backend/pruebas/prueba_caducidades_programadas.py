@@ -38,6 +38,7 @@ from models import Bitacora, Insumo, LoteInsumo  # noqa: E402
 from services import respaldos, revision_caducidades, tiempo  # noqa: E402
 
 respaldos.CARPETA_BACKUPS = Path(tempfile.mkdtemp())
+respaldos.ARCHIVO_CONFIG = respaldos.CARPETA_BACKUPS / ".config_respaldos.json"   # nunca la configuración real
 
 fallas = []
 
