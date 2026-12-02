@@ -82,6 +82,11 @@ en el Semáforo los insumos se llaman «insumos» (producto es lo que se vende).
   `devuelta` → **Con devolución (total)**, `cancelada` → **Cancelada**; en la base se guardan
   igual que antes. El reporte de ventas cuenta las **Ventas finalizadas**. Ventas netas = total − devuelto, en el historial, los reportes, el
   Panel y el corte.
+- **Historial de un día**: al filtrar por fecha, la lista y las tarjetas (ventas brutas,
+  cancelaciones y devoluciones, netas) toman **todas** las ventas de ese día, sin límite, así que
+  cuadran con el corte de caja y con el reporte de ventas aunque haya más de 100 tickets. La tabla
+  se muestra de 100 en 100 con "Mostrar más"; las tarjetas siempre suman el día completo. El botón
+  "Últimas 100" (sin fecha) muestra las 100 ventas más recientes, como antes.
 - **Corte de caja**: el Barista/Cajero lo cierra desde Caja ("Corte de caja") y el
   Administrador lo consulta (y también puede cerrarlo) desde Ventas. Efectivo esperado =
   ventas en efectivo − cancelaciones en efectivo − devoluciones en efectivo (por fecha de la
@@ -598,6 +603,7 @@ se prueban con Node si está instalado (si no, esas comprobaciones se omiten).
 | `prueba_corte_bloquea_cobro.py` | Con el corte del día cerrado, el cobro se bloquea (409 «El corte de hoy ya se cerró», sin venta ni descuento); Caja deshabilita Cobrar y muestra el aviso; el corte de ayer no afecta hoy. |
 | `prueba_costo_lote.py` | Convención única del costo de lote: por unidad de compra (factura), costo base = costo ÷ factor en mermas, PEPS y reportes; leche $22/L, merma de 5 L = $110 pide autorización; `DECIMAL(12,4)`. |
 | `prueba_devolucion_parcial.py` | Devolución de productos específicos (con lote caducado a merma), cancelación posterior, tarjetas del historial y corte de caja por el Cajero (RF 9). |
+| `prueba_historial_dia_completo.py` | Día con 130 tickets: con `?fecha=` la lista trae todas las ventas y las tarjetas suman el día completo (incluidas una cancelación y una devolución en ventas viejas), igual que el corte de caja y el reporte de ventas; sin fecha siguen las últimas 100; la tabla pagina con «Mostrar más». |
 | `prueba_dialogos_insumos.py` | Insumo usado en productos activos: Eliminar y Desactivar solo informan y listan los productos (sin ofrecer Desactivar); «Esta acción no se puede deshacer» solo en acciones irreversibles (diálogo real de `menu.js`). |
 | `prueba_estados_venta.py` | Etiquetas de los estados en Ventas (lista y detalle): Finalizada, Con devolución, Con devolución (total), Cancelada, con los mismos valores en `venta.estado`; columna «Ventas finalizadas» en la vista previa, PDF y CSV; ningún texto visible dice «Completada» (RF 7 CA2, RF 9 CA3). |
 | `prueba_errores_sesion.py` | Mensajes de error y cierre de sesión. |

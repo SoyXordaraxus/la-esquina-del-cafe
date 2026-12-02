@@ -40,6 +40,10 @@ document.addEventListener("DOMContentLoaded", () => {
     document.getElementById("filtro-fecha").value = "";
     recargar(null);
   });
+  document.getElementById("btn-mas-ventas").addEventListener("click", () => {
+    ventasVisibles += VENTAS_POR_PAGINA;
+    pintarVentas();
+  });
   document.getElementById("btn-continuar-cancelacion").addEventListener("click", pedirConfirmacion);
   document.getElementById("btn-continuar-devolucion").addEventListener("click", pedirConfirmacionDevolucion);
   document.getElementById("btn-detalle-devolver").addEventListener("click", () => {
@@ -116,6 +120,12 @@ async function cargarResumen(fecha) {
 }
 
 /* ---------- Listado ---------- */
+// Con fecha el API trae TODAS las ventas del día (las tarjetas siempre suman el día completo);
+// la tabla las muestra de 100 en 100 con "Mostrar más" para no pintar cientos de filas de golpe.
+const VENTAS_POR_PAGINA = 100;
+let ventasCargadas = [];
+let ventasVisibles = VENTAS_POR_PAGINA;
+
 async function cargarVentas(fecha) {
   const cuerpo = document.getElementById("tabla-ventas-body");
   mostrarError("error-ventas", "");
@@ -132,12 +142,26 @@ async function cargarVentas(fecha) {
     return;
   }
 
+  ventasCargadas = ventas;
+  ventasVisibles = VENTAS_POR_PAGINA;
   if (!ventas.length) {
+    document.getElementById("ventas-paginacion").style.display = "none";
     cuerpo.innerHTML = `<tr><td colspan="7" class="vacio">No hay ventas registradas${fecha ? " en esta fecha" : ""}.</td></tr>`;
     return;
   }
+  pintarVentas();
+}
 
-  cuerpo.innerHTML = ventas.map(v => {
+function pintarVentas() {
+  const cuerpo = document.getElementById("tabla-ventas-body");
+  const total = ventasCargadas.length;
+  const visibles = ventasCargadas.slice(0, ventasVisibles);
+  const pag = document.getElementById("ventas-paginacion");
+  pag.style.display = total > VENTAS_POR_PAGINA ? "flex" : "none";
+  document.getElementById("ventas-contador").textContent = `Mostrando ${visibles.length} de ${total} ventas`;
+  document.getElementById("btn-mas-ventas").style.display = visibles.length < total ? "" : "none";
+
+  cuerpo.innerHTML = visibles.map(v => {
     const estado = (v.estado || "").toLowerCase();
     const anulada = estado === "cancelada" || estado === "devuelta";
     const productos = v.detalles.length

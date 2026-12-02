@@ -585,17 +585,27 @@ def _consulta_ventas(fecha: date = None):
     return consulta
 
 
+def _ventas_filtradas(fecha: date = None, limite: int = 100):
+    """
+    Con fecha: TODAS las ventas de ese día del negocio (sin límite), para que la lista y
+    las tarjetas cuadren con el corte de caja y el reporte de ventas. Sin fecha: las
+    últimas `limite` ventas (botón "Últimas 100").
+    """
+    consulta = _consulta_ventas(fecha).order_by(Venta.id_venta.desc())
+    return consulta if fecha is not None else consulta.limit(limite)
+
+
 def listar_ventas(db: Session, fecha: date = None, limite: int = 100) -> list:
-    consulta = _consulta_ventas(fecha).order_by(Venta.id_venta.desc()).limit(limite)
-    return [_venta_a_dict(db, v, con_insumos=False) for v in db.scalars(consulta)]
+    return [_venta_a_dict(db, v, con_insumos=False) for v in db.scalars(_ventas_filtradas(fecha, limite))]
 
 
 def resumen_ventas(db: Session, fecha: date = None, limite: int = 100) -> dict:
     """
     Tarjetas del historial (mismas ventas que listar_ventas): brutas, cancelaciones y
     devoluciones, y netas = brutas - cancelaciones - devoluciones (RF 9).
+    Con fecha se calculan siempre con todas las ventas del día (sin límite).
     """
-    ventas = db.scalars(_consulta_ventas(fecha).order_by(Venta.id_venta.desc()).limit(limite)).all()
+    ventas = db.scalars(_ventas_filtradas(fecha, limite)).all()
     brutas = sum((_dec(v.total) for v in ventas), Decimal("0"))
     menos = sum((deducciones(v) for v in ventas), Decimal("0"))
     return {

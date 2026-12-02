@@ -166,13 +166,19 @@ def motivos_cancelacion():
 
 @router.get("/historial", dependencies=[Depends(requiere_admin)])
 def historial(fecha: Optional[date] = None, limite: int = 100, db: Session = Depends(get_db)):
-    """Ventas más recientes primero. ?fecha=2026-11-18 filtra un día."""
+    """
+    Ventas más recientes primero. ?fecha=2026-11-18 trae TODAS las ventas de ese día (sin
+    límite); sin fecha, las últimas `limite` (100 por omisión, máximo 500).
+    """
     return listar_ventas(db, fecha=fecha, limite=min(max(limite, 1), 500))
 
 
 @router.get("/resumen", dependencies=[Depends(requiere_admin)])
 def resumen(fecha: Optional[date] = None, limite: int = 100, db: Session = Depends(get_db)):
-    """Tarjetas del historial con los mismos filtros: brutas, cancelaciones/devoluciones y netas."""
+    """
+    Tarjetas del historial con los mismos filtros: brutas, cancelaciones/devoluciones y netas.
+    Con ?fecha= se calculan siempre con todas las ventas del día (cuadran con el corte y el reporte).
+    """
     return resumen_ventas(db, fecha=fecha, limite=min(max(limite, 1), 500))
 
 
