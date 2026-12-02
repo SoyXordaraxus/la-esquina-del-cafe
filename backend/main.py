@@ -13,7 +13,7 @@ from routes import (
     auth, bitacora, caducidades, catalogos, inventario, mermas, panel, recepcion, reportes, respaldos as rutas_respaldos,
     usuarios, ventas,
 )
-from services import respaldos
+from services import respaldos, revision_caducidades
 
 logging.basicConfig(level=logging.WARNING, format="%(levelname)s:     %(name)s - %(message)s")
 logging.getLogger("esquina").setLevel(logging.INFO)
@@ -86,6 +86,18 @@ def migrar_base():
         logger.exception("No se pudieron aplicar las migraciones de la base de datos")
 
 
+# RF 6: revisión de caducidades al arrancar (después de las migraciones) y una vez por día
+# del negocio (hilo daemon). Un lote pasa a Caducado cuando la fecha actual es posterior a
+# su caducidad; si caduca hoy sigue Vigente todo el día.
+@app.on_event("startup")
+def revisar_caducidades_al_iniciar():
+    try:
+        revision_caducidades.revisar_caducidades()
+        revision_caducidades.iniciar_programador()
+    except Exception:
+        logger.exception("No se pudo iniciar la revisión de caducidades")
+
+
 # RF 21: respaldo diario programado (hilo daemon). La primera revisión es inmediata:
 # si ya pasó HORA_RESPALDO y no hay respaldo diario de hoy, se genera al arrancar.
 @app.on_event("startup")
@@ -99,6 +111,7 @@ def iniciar_respaldo_diario():
 # RF 21: Respaldo automático al cerrarse el servidor
 @app.on_event("shutdown")
 def respaldo_al_cerrar():
+    revision_caducidades.detener_programador()
     respaldos.detener_programador()
     db = SessionLocal()
     try:

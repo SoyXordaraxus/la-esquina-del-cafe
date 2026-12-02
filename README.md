@@ -57,7 +57,7 @@ se usa desde el navegador.
 | Recepción (`recepcion.html`) | Entrada de lotes con **Lote** (código impreso por el proveedor en el empaque, p. ej. LA-011126; identifica el grupo con la misma caducidad y es único por insumo), proveedor, **costo por unidad de compra** (el precio de la factura, p. ej. $22 por L; el costo por unidad base es costo ÷ factor de conversión), caducidad (no puede ser pasada) y **Nota de recepción (opcional)**: texto libre corto (máx. 30), sin repetirse para el mismo insumo; se guarda en `numero_factura` (Diseño v2.1). RF 4 no pide factura. Convierte a la unidad base y solo acepta la unidad base, su múltiplo (kg ↔ g, L ↔ ml) o la unidad de compra del catálogo con su factor (1 cja = 50 pza); el selector muestra solo esas. | RF 2, 4, 4.1, 18 |
 | Mermas (`mermas.html`) | Baja de insumos por motivo de catálogo. Si la pérdida supera $100.00 MXN se pide la contraseña de un Administrador activo, sin importar el rol de quien la registre (también al propio Administrador); con $100.00 o menos no se pide. El Cajero no ve el monto exacto (el costo ni siquiera llega a su navegador: el backend solo le dice si hará falta la autorización). | RF 11, 11.1, 11.2, 14 |
 | Inventario / Semáforo (`semaforo.html`) | Existencias por insumo contra su mínimo de reposición: verde (más de 120 %), amarillo (101–120 %), rojo (100 % o menos). Excluye lotes caducados o agotados, usa la misma existencia vigente que Caja, Panel y Caducidades, y se actualiza solo (al volver a la pestaña y cada 15 s). | RF 10, 10.1 |
-| Caducidades (`caducidades.html`) | Lotes por vencer (alerta hasta 5 días antes). Los lotes vencidos pasan solos a "Caducado" y los que llegan a 0 a "Agotado". | RF 5, 6, 6.1 |
+| Caducidades (`caducidades.html`) | Lotes por vencer (alerta hasta 5 días antes). La caducidad de todos los lotes se revisa cada vez que el sistema se inicia y una vez al día (al cambiar el día del negocio): un lote pasa a "Caducado" cuando la fecha actual es posterior a su caducidad (si caduca hoy sigue Vigente todo el día) y la bitácora registra cuántos lotes caducaron. Los que llegan a 0 pasan a "Agotado". | RF 5, 6, 6.1 |
 | Insumos (`insumos.html`) | Catálogo maestro: unidad base, unidad de compra, factor de conversión, mínimo de reposición. Editar, activar/desactivar y eliminar con confirmación. | RF 2, 14, 18 |
 | Productos (`productos.html`) | Productos de venta con su receta (insumos y cantidades). Cambiar el precio no altera las ventas ya registradas. | RF 3, 14, 18 |
 | Ventas (`ventas.html`) | Historial con tarjetas de ventas brutas, cancelaciones/devoluciones y netas; detalle (precio cobrado e insumos descontados por lote); **cancelación** de la venta completa o **devolución de productos específicos** solo por el Administrador, con motivo de catálogo y confirmación Sí/No; consulta y cierre del corte de caja. | RF 3, 9, 14, 18 |
@@ -528,6 +528,7 @@ la-esquina-del-cafe/
 │   │   ├── reportes_service.py    Datos de los reportes y exportación
 │   │   ├── reportes_export.py     Generación de PDF y CSV
 │   │   ├── respaldos.py     Respaldos .sql, programador diario, unidad externa, retención
+│   │   ├── revision_caducidades.py  Revisión de caducidades al iniciar y una vez al día (RF 6)
 │   │   ├── bitacora.py      Registro y consulta de la bitácora
 │   │   ├── errores.py       Errores de negocio (400/403/404/409) sin depender de HTTP
 │   │   ├── estados.py       Estados de lote: Vigente / Agotado / Caducado
@@ -576,6 +577,7 @@ se prueban con Node si está instalado (si no, esas comprobaciones se omiten).
 | `prueba_caja_sin_backend.py` | Caja sin catálogo simulado: sin backend avisa y no permite cobrar. |
 | `prueba_caja_stock_factura.py` | Límite de la comanda según el stock compartido (validar-comanda, RF 7, 7.1). |
 | `prueba_capas.py` | Separación por capas: controladores sin acceso directo a la BD, servicios sin FastAPI, mismas URLs, merma previsualizada sin costo para el Cajero, nivel_alerta del backend. |
+| `prueba_caducidades_programadas.py` | Al iniciar el sistema los lotes vencidos pasan a Caducado sin abrir ninguna pantalla; el que caduca hoy sigue Vigente; al cambiar el día se revisa otra vez (una vez por día); bitácora con cuántos caducaron solo si fueron > 0; el hilo se detiene al cerrar (RF 6). |
 | `prueba_caducidad_recepcion.py` | La columna Caducidad de la tabla de lotes de Recepción muestra «No perecedero» (nunca «null») para insumos no perecederos. |
 | `prueba_catalogos_estado.py` | Editar, desactivar/activar y eliminar insumos y productos. |
 | `prueba_categorias_caja.py` | Pestañas de Caja generadas con las categorías de los productos activos (Panadería y Repostería aparecen y se venden); nombres escapados. |
