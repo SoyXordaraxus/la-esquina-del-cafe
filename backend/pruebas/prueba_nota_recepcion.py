@@ -4,8 +4,9 @@ Prueba de la nota de recepción (bug exploratorio 3; antes "No. de factura FAC-#
 RF 4 no pide factura (el tester lo marcó en CP-FUN-04). Ahora:
   - El campo se llama "Nota de recepción (opcional)" y se guarda en numero_factura (Diseño v2.1).
   - Es opcional (sin nota -> NULL, se muestra "—"), texto libre corto (máx. 30), sin formato FAC-.
-  - Si se captura, no se repite para el mismo insumo (sin distinguir mayúsculas/espacios);
-    para otro insumo sí se puede repetir (una remisión trae varios insumos).
+  - Puede repetirse, también para el mismo insumo (RF 4 no exige que sea única): una misma
+    factura trae varios lotes, p. ej. leche con dos caducidades. Lo que sigue siendo único por
+    insumo es el código de lote (409).
   - Bajo el campo Lote hay una ayuda que explica qué es el lote.
   - recepcion.js envía la nota tal cual (o null) y ya no filtra a dígitos.
 
@@ -95,15 +96,31 @@ with SessionLocal() as db:
         MovimientoInventario.motivo.like("%Nota: Nota de entrega 9%")))
     ok(mov is not None, "el movimiento de entrada menciona la nota")
 
-print("== Sin repetir para el mismo insumo (si se captura)")
+print("== Misma nota en varios lotes (misma factura), también del mismo insumo")
 r = recibir("Remisión A-77")
-ok(r.status_code == 409 and r.json()["detail"] == "La nota de recepción «Remisión A-77» ya está registrada para «Pan para panini».",
-   f"repetida, mismo insumo -> 409: {r.json().get('detail')}")
+ok(r.status_code == 201, f"misma nota, mismo insumo, otro lote -> 201 ({r.status_code} {r.json().get('detail', '')})")
+CAD2 = str(hoy_local() + timedelta(days=9))
+r2 = recibir("Remisión A-77", caducidad=CAD2)
+ok(r2.status_code == 201, "misma factura, mismo insumo, otra caducidad -> 201 (dos lotes)")
+ok(r.json()["id_lote"] != r2.json()["id_lote"] and str(lote_guardado(r2.json()["id_lote"]).caducidad) == CAD2,
+   "cada recepción crea su propio lote con su caducidad")
 r = recibir(" remisión   a-77 ")
-ok(r.status_code == 409, "también con minúsculas y espacios -> 409")
+ok(r.status_code == 201 and lote_guardado(r.json()["id_lote"]).numero_factura == "remisión a-77", "también con otras mayúsculas/espacios -> 201")
+with SessionLocal() as db:
+    misma = db.query(LoteInsumo).filter(LoteInsumo.id_insumo == ID_PAN, LoteInsumo.numero_factura.ilike("%a-77")).count()
+ok(misma == 4, f"el insumo tiene 4 lotes con la nota «Remisión A-77» ({misma})")
 r = recibir("Remisión A-77", id_insumo=ID_QUESO, unidad_compra="kg")
 ok(r.status_code == 201, "misma nota para OTRO insumo -> 201")
 ok(recibir("").status_code == 201 and recibir(None).status_code == 201, "varias recepciones sin nota no chocan entre sí")
+
+print("== El código de lote sigue siendo único por insumo")
+r = recibir("Remisión A-77", codigo_lote="LECHE-DOS")
+ok(r.status_code == 201, "lote LECHE-DOS -> 201")
+r = recibir("Remisión A-77", codigo_lote="leche-dos")
+ok(r.status_code == 409 and "LECHE-DOS ya está registrado" in r.json()["detail"],
+   f"mismo código de lote, mismo insumo -> 409: {r.json().get('detail')}")
+r = recibir("Otra nota", codigo_lote="LECHE-DOS")
+ok(r.status_code == 409, "el lote repetido se rechaza con cualquier nota")
 
 print("== Pantalla")
 html = (RAIZ / "frontend" / "recepcion.html").read_text(encoding="utf-8")
@@ -161,6 +178,7 @@ else:
 print("== Documentación")
 readme = (RAIZ / "README.md").read_text(encoding="utf-8")
 ok("Nota de recepción (opcional)" in readme and "`FAC-` + 3 a 8 dígitos" not in readme, "README describe la nota opcional")
+ok("sin repetirse para el mismo insumo" not in readme and "puede repetirse" in readme, "README: la nota puede repetirse")
 
 print()
 print("RESULTADO:", "TODO OK" if not fallas else f"{len(fallas)} FALLA(S)")

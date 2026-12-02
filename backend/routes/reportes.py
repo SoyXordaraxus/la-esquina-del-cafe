@@ -1,5 +1,5 @@
 """
-Reportes exportables (RF 12, RF 20) — capa de API, solo Administrador.
+Reportes exportables (RF 12, RNF 7) — capa de API, solo Administrador.
 
   GET /api/admin/reportes            -> vista previa (ventas | consumo | mermas)
   GET /api/admin/reportes/exportar   -> descarga en PDF o CSV

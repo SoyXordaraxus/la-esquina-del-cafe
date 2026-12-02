@@ -1,5 +1,5 @@
 """
-Catálogos de insumos y productos con recetas (RF 2, RF 3, RF 14, RF 18) — capa de API.
+Catálogos de insumos y productos con recetas (RF 2, RF 3, RF 14, RNF 5) — capa de API.
 Solo valida la entrada (Pydantic), exige rol Administrador y llama a services/catalogo_service.py.
 """
 from typing import List

@@ -1,5 +1,5 @@
 """
-Prueba: POST /api/almacen/mermas no devuelve el costo al Cajero (bug exploratorio 16, RF 11.2).
+Prueba: POST /api/almacen/mermas no devuelve el costo al Cajero (bug exploratorio 16, RI 4).
 
 La previsualización y la lista ya ocultaban el costo al Cajero, pero el registro devolvía
 "costo_perdida". Ahora:

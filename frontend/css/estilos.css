@@ -319,7 +319,7 @@ th { color: var(--texto-suave); font-size: 0.74rem; text-transform: uppercase; l
 .toast-error { background: var(--rojo, #C62828); }
 .toast-aviso { background: #B45309; }
 
-/* Cobro rápido (RF 16): un toque cobra */
+/* Cobro rápido (RNF 3): un toque cobra */
 .cobro-rapido { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 6px 0 14px; }
 .cobro-rapido .btn { padding: 14px; font-size: 1rem; }
 .billetes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 14px; }

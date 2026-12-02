@@ -1,5 +1,5 @@
 """
-Inventario / Semáforo (RF 10, RF 10.1) — capa de API, solo Administrador.
+Inventario / Semáforo (RF 10, RI 3) — capa de API, solo Administrador.
 
   GET /api/inventario/semaforo -> existencia vigente de cada insumo contra su mínimo
 """

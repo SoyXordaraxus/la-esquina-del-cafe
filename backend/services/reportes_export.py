@@ -1,5 +1,5 @@
 """
-Exportación de reportes (RF 12) a PDF y CSV, 100% local (RF 20).
+Exportación de reportes (RF 12) a PDF y CSV, 100% local (RNF 7).
 
 Los dos formatos salen de la misma estructura que arma services/reportes_service.py:
 

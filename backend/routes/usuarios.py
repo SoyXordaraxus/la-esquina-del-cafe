@@ -1,8 +1,8 @@
 """
-Gestión de usuarios (RF 1, RF 1.1, RF 14) — capa de API/Controladores, solo Administrador.
+Gestión de usuarios (RF 1, RNF 1, RF 14) — capa de API/Controladores, solo Administrador.
 
   GET  /api/admin/usuarios        -> lista
-  POST /api/admin/usuarios        -> alta (contraseña con la política de RF 1.1)
+  POST /api/admin/usuarios        -> alta (contraseña con la política de RNF 1)
   PUT  /api/admin/usuarios/{id}   -> edición y Activo/Inactivo (no hay eliminación: RF 1 pide desactivar)
 """
 from typing import Optional
@@ -22,7 +22,7 @@ router = APIRouter(prefix="/api/admin", tags=["Usuarios"], dependencies=[Depends
 class UsuarioCrearSchema(BaseModel):
     nombre_usuario: str
     correo: Optional[str] = None             # opcional (CP-FUN-01); vacío -> NULL
-    contrasena: str = Field(min_length=8)    # 422 si es corta (config.js lo traduce); el resto de RF 1.1 en el servicio
+    contrasena: str = Field(min_length=8)    # 422 si es corta (config.js lo traduce); el resto de RNF 1 en el servicio
     rol: str                                 # "Administrador" | "Cajero"
     id_admin: Optional[int] = None           # se ignora: el administrador se toma de la sesión
 

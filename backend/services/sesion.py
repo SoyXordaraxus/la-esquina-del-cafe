@@ -1,5 +1,5 @@
 """
-Sesión y control de acceso por rol (RF 1, RF 1.2).
+Sesión y control de acceso por rol (RF 1, RF 1.1).
 
 El login entrega un token firmado (JWT HS256) con el id del usuario. El frontend lo
 manda en cada petición como  Authorization: Bearer <token>  (lo agrega config.js).

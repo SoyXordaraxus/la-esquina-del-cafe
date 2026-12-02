@@ -1,21 +1,30 @@
 """
-Respaldos de la base de datos (RF 21).
+Respaldos de la base de datos (RF 15).
 
   - generar_respaldo(): volcado .sql en backups/ (MySQL o SQLite), copia a la unidad
     externa si está configurada y retención de 30 días en ambas carpetas.
-  - Respaldo diario programado: un hilo daemon revisa cada minuto si ya pasó la
-    hora HORA_RESPALDO (hora del negocio, services/tiempo.py) y si aún no existe
-    el respaldo "diario" de hoy. La misma revisión, hecha al arrancar, cubre la
-    recuperación (la laptop estaba apagada a la hora programada).
+  - Respaldo diario programado: un hilo daemon revisa cada minuto cuál fue el
+    último horario programado que ya pasó (hoy a la hora si ya pasó; si no, ayer a
+    la hora) y, si no existe un respaldo diario generado desde ese momento, lo
+    genera. La misma revisión, hecha al arrancar, recupera el diario perdido
+    aunque la laptop haya estado apagada a la hora programada (incluso al día
+    siguiente, antes de la hora).
   - No se duplica el diario aunque haya varios procesos (uvicorn --reload,
-    reinicios): se verifica por nombre (respaldo_diario_AAAAMMDD_*.sql) dentro de
-    un candado de hilo + candado de archivo (backups/.respaldo_diario.lock).
+    reinicios): se verifica por nombre (respaldo_diario_AAAAMMDD_HHMMSS.sql) dentro
+    de un candado de hilo + candado de archivo (backups/.respaldo_diario.lock).
+  - Respaldo al cerrar (auto_cierre): respaldo_al_cerrar() lo genera una sola vez
+    por proceso. Lo llama el evento shutdown y, en Windows, también el manejador de
+    consola (cerrar la ventana con la X, cerrar sesión o apagar), que mata el
+    proceso sin pasar por shutdown.
 
-Variables de entorno (se leen en cada uso):
-  HORA_RESPALDO          HH:MM, hora del negocio. Por omisión 23:00.
-  RUTA_RESPALDO_EXTERNO  Carpeta de la unidad externa (debe existir), p. ej.
-                         E:\\RespaldosCafe o /media/usb/respaldos.
+Configuración (se lee en cada uso). Prioridad: lo guardado desde la pantalla
+Respaldos (backend/.config_respaldos.json, archivo local que no se sube al
+repositorio) > variable de entorno > valor por omisión.
+  hora          / HORA_RESPALDO          HH:MM, hora del negocio. Por omisión 23:00.
+  ruta_externa  / RUTA_RESPALDO_EXTERNO  Carpeta de la unidad externa (debe existir), p. ej.
+                                         E:\\RespaldosCafe o /media/usb/respaldos.
 """
+import json
 import logging
 import os
 import re
@@ -38,6 +47,9 @@ from services.errores import DatosInvalidos, ErrorInterno, ErrorNegocio, NoEncon
 logger = logging.getLogger("esquina.respaldos")
 
 CARPETA_BACKUPS = Path(__file__).resolve().parent.parent / "backups"
+ARCHIVO_CONFIG = Path(__file__).resolve().parent.parent / ".config_respaldos.json"
+PATRON_HORA = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+MAX_RUTA = 255
 DIAS_RETENCION = 30
 HORA_POR_OMISION = "23:00"
 TIPOS = {"manual", "diario", "auto_cierre"}
@@ -52,6 +64,8 @@ INTERVALO_REVISION = 60          # segundos entre revisiones del hilo
 CANDADO_VENCIDO = 15 * 60        # un candado de archivo más viejo se considera abandonado
 
 _candado_hilo = threading.Lock()
+_candado_cierre = threading.Lock()
+_cierre_hecho = False            # "ya se respaldó al cerrar" en este proceso
 _detener = threading.Event()
 _hilo: Optional[threading.Thread] = None
 
@@ -59,7 +73,38 @@ _hilo: Optional[threading.Thread] = None
 # ---------------------------------------------------------
 # Configuración
 # ---------------------------------------------------------
+def leer_config() -> dict:
+    """Configuración guardada desde la pantalla (o {} si no hay archivo o está dañado)."""
+    try:
+        datos = json.loads(ARCHIVO_CONFIG.read_text(encoding="utf-8"))
+        return datos if isinstance(datos, dict) else {}
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError):
+        logger.warning("No se pudo leer %s; se usan las variables de entorno.", ARCHIVO_CONFIG)
+        return {}
+
+
+def _guardar_config(**cambios) -> None:
+    datos = leer_config()
+    datos.update(cambios)
+    ARCHIVO_CONFIG.parent.mkdir(parents=True, exist_ok=True)
+    temporal = ARCHIVO_CONFIG.with_name(ARCHIVO_CONFIG.name + ".tmp")
+    temporal.write_text(json.dumps(datos, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(temporal, ARCHIVO_CONFIG)      # escritura atómica
+
+
+def _hora_valida(valor) -> Optional[time]:
+    if isinstance(valor, str) and PATRON_HORA.match(valor.strip()):
+        return datetime.strptime(valor.strip(), "%H:%M").time()
+    return None
+
+
 def hora_programada() -> time:
+    """Prioridad: hora guardada desde la pantalla > HORA_RESPALDO > 23:00."""
+    guardada = _hora_valida(leer_config().get("hora"))
+    if guardada is not None:
+        return guardada
     valor = (os.getenv("HORA_RESPALDO") or HORA_POR_OMISION).strip()
     try:
         return datetime.strptime(valor, "%H:%M").time()
@@ -69,8 +114,15 @@ def hora_programada() -> time:
 
 
 def carpeta_externa() -> Optional[Path]:
-    """Ruta configurada (exista o no) o None si no hay RUTA_RESPALDO_EXTERNO."""
-    valor = (os.getenv("RUTA_RESPALDO_EXTERNO") or "").strip()
+    """
+    Ruta configurada (exista o no) o None si no hay ninguna.
+    Prioridad: ruta guardada desde la pantalla (aunque sea vacía = sin unidad) > RUTA_RESPALDO_EXTERNO.
+    """
+    config = leer_config()
+    if isinstance(config.get("ruta_externa"), str):
+        valor = config["ruta_externa"].strip()
+    else:
+        valor = (os.getenv("RUTA_RESPALDO_EXTERNO") or "").strip()
     return Path(valor) if valor else None
 
 
@@ -176,15 +228,33 @@ def ultimo_diario() -> Optional[Path]:
     return None
 
 
+def ultimo_programado(ahora: Optional[datetime] = None) -> datetime:
+    """Último horario programado que ya pasó: hoy a la hora si ya pasó; si no, ayer a la hora."""
+    ahora = (ahora or tiempo.ahora_local()).replace(tzinfo=None)
+    hoy_programado = datetime.combine(ahora.date(), hora_programada())
+    return hoy_programado if ahora >= hoy_programado else hoy_programado - timedelta(days=1)
+
+
+def diario_desde(momento: datetime) -> Optional[Path]:
+    """Respaldo diario generado en `momento` o después (hora del negocio, naive), si existe."""
+    for p in archivos_locales():
+        info = info_nombre(p.name)
+        if info and info["tipo"] == "diario" and info["fecha"] >= momento:
+            return p
+    return None
+
+
+def diario_pendiente(ahora: Optional[datetime] = None) -> bool:
+    """True si no hay diario generado desde el último horario programado (perdido o por hacer)."""
+    return diario_desde(ultimo_programado(ahora)) is None
+
+
 def proximo_respaldo(ahora: Optional[datetime] = None) -> datetime:
     """Siguiente ejecución del diario (hora del negocio, naive)."""
     ahora = (ahora or tiempo.ahora_local()).replace(tzinfo=None)
-    hoy_programado = datetime.combine(ahora.date(), hora_programada())
-    if ahora < hoy_programado:
-        return hoy_programado
-    if diario_de(ahora.date()) is not None:
-        return hoy_programado + timedelta(days=1)
-    return ahora.replace(second=0, microsecond=0)   # vencido: se ejecuta en la siguiente revisión
+    if diario_pendiente(ahora):
+        return ahora.replace(second=0, microsecond=0)   # perdido/vencido: se ejecuta en la siguiente revisión
+    return ultimo_programado(ahora) + timedelta(days=1)
 
 
 # ---------------------------------------------------------
@@ -341,20 +411,21 @@ class _CandadoArchivo:
 
 def revisar_respaldo_diario() -> Optional[str]:
     """
-    Si ya pasó la hora programada de hoy (hora del negocio) y no existe el diario
-    de hoy, lo genera. Regresa el nombre del archivo generado o None.
+    Calcula el último horario programado que ya pasó (hoy a la hora si ya pasó; si
+    no, ayer a la hora) y, si no existe un respaldo diario generado desde ese
+    momento, lo genera. Así se recupera el diario perdido cuando la laptop estaba
+    apagada a la hora programada. Regresa el nombre del archivo generado o None.
     Nunca lanza excepción: los errores van al log y a la bitácora.
     """
-    ahora = tiempo.ahora_local().replace(tzinfo=None)
-    hoy = ahora.date()
-    if ahora < datetime.combine(hoy, hora_programada()) or diario_de(hoy) is not None:
+    momento = ultimo_programado()
+    if diario_desde(momento) is not None:
         return None
 
     with _candado_hilo, _CandadoArchivo(CARPETA_BACKUPS / ".respaldo_diario.lock") as candado:
         if not candado.tomado:
             logger.info("Otro proceso está generando el respaldo diario; se omite.")
             return None
-        if diario_de(hoy) is not None:      # otro proceso lo terminó mientras esperábamos
+        if diario_desde(momento) is not None:   # otro proceso lo terminó mientras esperábamos
             return None
 
         db = SessionLocal()
@@ -407,6 +478,87 @@ def detener_programador() -> None:
     _detener.set()
 
 
+# ---------------------------------------------------------
+# Respaldo al cerrar (una sola vez por proceso)
+# ---------------------------------------------------------
+def reiniciar_cierre() -> None:
+    """Al arrancar: el proceso aún no ha hecho su respaldo de cierre."""
+    global _cierre_hecho
+    with _candado_cierre:
+        _cierre_hecho = False
+
+
+def respaldo_al_cerrar(origen: str = "shutdown") -> Optional[str]:
+    """
+    Genera el respaldo auto_cierre de forma síncrona, una sola vez por proceso: si
+    ya lo hizo el manejador de consola de Windows, el shutdown normal no lo repite
+    (y viceversa). Regresa el nombre del archivo o None. Nunca lanza excepción.
+    """
+    global _cierre_hecho
+    with _candado_cierre:
+        if _cierre_hecho:
+            logger.info("Respaldo al cerrar (%s) omitido: ya se respaldó al cerrar.", origen)
+            return None
+        _cierre_hecho = True      # aunque falle: al cerrar no hay tiempo para reintentar
+        db = SessionLocal()
+        try:
+            admin = primer_admin(db)
+            if admin is None:
+                logger.warning("Respaldo al cerrar omitido: no existe ningún usuario Administrador.")
+                return None
+            resultado = generar_respaldo(db, tipo="auto_cierre", id_usuario=admin.id_usuario)
+            logger.info("Respaldo al cerrar (%s): %s", origen, resultado["archivo"])
+            return resultado["archivo"]
+        except Exception:
+            logger.exception("No se pudo generar el respaldo automático al cerrar (%s)", origen)
+            return None
+        finally:
+            db.close()
+
+
+# Windows: cerrar la ventana de la consola (X), cerrar sesión o apagar mata el proceso
+# sin pasar por el evento shutdown. SetConsoleCtrlHandler avisa antes (Windows da ~5 s).
+CTRL_CLOSE_EVENT = 2
+CTRL_LOGOFF_EVENT = 5
+CTRL_SHUTDOWN_EVENT = 6
+EVENTOS_CIERRE = {CTRL_CLOSE_EVENT: "cerrar ventana", CTRL_LOGOFF_EVENT: "cerrar sesión",
+                  CTRL_SHUTDOWN_EVENT: "apagar equipo"}
+_manejador_consola = None        # referencia viva al callback de ctypes (si se libera, Windows truena)
+
+
+def manejar_evento_consola(evento: int) -> bool:
+    """
+    Manejador de consola: en cierre/cierre de sesión/apagado genera el respaldo
+    auto_cierre. Siempre regresa False para que Windows siga con su manejo normal
+    (Ctrl+C lo atiende uvicorn y termina con el shutdown de siempre).
+    """
+    if evento in EVENTOS_CIERRE:
+        detener_programador()
+        respaldo_al_cerrar(origen=EVENTOS_CIERRE[evento])
+    return False
+
+
+def registrar_manejador_consola() -> bool:
+    """Solo en Windows (os.name == 'nt'); en Linux/Codespaces no hace nada. Sin dependencias."""
+    global _manejador_consola
+    if os.name != "nt" or _manejador_consola is not None:
+        return False
+    try:
+        import ctypes
+        from ctypes import wintypes
+        tipo = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.DWORD)
+        _manejador_consola = tipo(lambda evento: bool(manejar_evento_consola(int(evento))))
+        if not ctypes.windll.kernel32.SetConsoleCtrlHandler(_manejador_consola, True):
+            logger.warning("No se pudo registrar el respaldo al cerrar la ventana de la consola.")
+            _manejador_consola = None
+            return False
+        return True
+    except Exception:
+        logger.exception("No se pudo registrar el manejador de cierre de la consola")
+        _manejador_consola = None
+        return False
+
+
 
 # ---------------------------------------------------------
 # Consultas para la pantalla Respaldos
@@ -441,17 +593,59 @@ def listar_respaldos() -> dict:
 def estado_respaldos() -> dict:
     ultimo = ultimo_diario()
     info = info_nombre(ultimo.name) if ultimo else None
-    proximo = proximo_respaldo()
+    ahora = tiempo.ahora_local().replace(tzinfo=None)
+    proximo = proximo_respaldo(ahora)
     return {
         "hora_programada": hora_programada().strftime("%H:%M"),
         "zona_horaria": tiempo.NOMBRE_ZONA,
         "proximo_respaldo": proximo.strftime("%d/%m/%Y %H:%M"),
-        "proximo_pendiente": proximo <= tiempo.ahora_local().replace(tzinfo=None),
+        "proximo_pendiente": diario_pendiente(ahora),
         "ultimo_diario": info["fecha"].strftime("%d/%m/%Y %H:%M") if info else None,
         "ultimo_diario_archivo": ultimo.name if ultimo else None,
         "unidad_externa": estado_externa(),
+        "ruta_externa": str(carpeta_externa()) if carpeta_externa() else "",
         "retencion_dias": DIAS_RETENCION,
     }
+
+
+def guardar_hora(db: Session, hora: str, id_usuario: int) -> dict:
+    """Hora del respaldo diario elegida por el Administrador (HH:MM). Se guarda en el archivo local."""
+    valor = (hora or "").strip() if isinstance(hora, str) else ""
+    if not PATRON_HORA.match(valor):
+        raise DatosInvalidos("La hora debe tener el formato HH:MM (de 00:00 a 23:59).")
+    anterior = hora_programada().strftime("%H:%M")
+    _guardar_config(hora=valor)
+    registrar_bitacora(db, id_usuario, "RESPALDO_HORA_CAMBIADA",
+                       f"Hora del respaldo diario: {anterior} -> {valor}")
+    db.commit()
+    return {"mensaje": f"Hora del respaldo diario guardada: {valor}.", **estado_respaldos()}
+
+
+def guardar_ruta_externa(db: Session, ruta: str, id_usuario: int) -> dict:
+    """
+    Carpeta de la unidad externa. Se guarda aunque no exista en este momento (la USB puede
+    estar desconectada), pero la respuesta trae el aviso de 'no disponible' (RF 15 CA2).
+    Vacía = sin unidad externa.
+    """
+    valor = (ruta or "").strip().strip('"').strip() if isinstance(ruta, str) else ""
+    if len(valor) > MAX_RUTA:
+        raise DatosInvalidos(f"La ruta de la unidad externa no puede tener más de {MAX_RUTA} caracteres.")
+    if any(ord(ch) < 32 for ch in valor):
+        raise DatosInvalidos("La ruta de la unidad externa tiene caracteres no válidos.")
+    anterior = carpeta_externa()
+    _guardar_config(ruta_externa=valor)
+    ext = estado_externa()
+    registrar_bitacora(db, id_usuario, "RESPALDO_RUTA_EXTERNA",
+                       f"Unidad externa: {anterior or 'sin configurar'} -> {valor or 'sin configurar'} ({ext['texto']})"[:255])
+    db.commit()
+    if ext["estado"] == "no_disponible":
+        aviso = f"La carpeta {valor} no está disponible: las copias quedarán solo en local hasta que se conecte la unidad."
+        mensaje = "Ruta guardada, pero la unidad externa no está disponible."
+    elif ext["estado"] == "no_configurada":
+        aviso, mensaje = None, "Se quitó la unidad externa: las copias se guardarán solo en local."
+    else:
+        aviso, mensaje = None, f"Unidad externa guardada: {valor}."
+    return {"mensaje": mensaje, "aviso_externo": aviso, **estado_respaldos()}
 
 
 def respaldo_manual(db: Session, tipo: str, id_usuario: int) -> dict:

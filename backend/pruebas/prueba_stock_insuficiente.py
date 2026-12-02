@@ -2,7 +2,7 @@
 Prueba de CP-FUN-07 / CP-FUN-19 (RF 7): con inventario insuficiente el cobro se detiene,
 no se descuentan insumos y la comanda se conserva intacta.
 
-En pantalla los productos sin stock se bloquean ANTES de agregarlos (RF 7.1), por eso el
+En pantalla los productos sin stock se bloquean ANTES de agregarlos (RI 2), por eso el
 equipo evaluador no pudo llegar al cobro. Esta prueba manda la comanda directo al API:
   - Capuchino + Latte con 300 ml de leche (se necesitan 350) -> 409 con mensaje de negocio,
     sin venta, sin cambios en lotes, sin detalle_consumo_peps ni movimientos.

@@ -3,7 +3,7 @@ Recepción de mercancía (04_Recepción) — capa de API/Controladores.
 Solo valida la entrada, aplica la sesión y llama a services/inventario_service.py.
 
   GET  /api/almacen/catalogos   -> insumos activos y proveedores para el formulario
-  POST /api/almacen/recepcion   -> registra un lote (RF 2, RF 4, RF 4.1, RF 18)
+  POST /api/almacen/recepcion   -> registra un lote (RF 2, RF 4, RF 4.1, RNF 5)
 """
 from datetime import date
 from typing import Optional

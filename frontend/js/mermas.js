@@ -25,7 +25,7 @@ function obtenerLoteSeleccionado() {
 
 let consultaPrevia = 0;   // descarta respuestas viejas si el usuario sigue escribiendo
 
-// RF 11.1 / RF 11.2: el backend dice si la merma requerirá contraseña de Administrador;
+// RF 11.1 / RI 4: el backend dice si la merma requerirá contraseña de Administrador;
 // el costo solo llega si el usuario es Administrador (el límite de $100 vive en el backend).
 async function actualizarInfoLote() {
   const lote = obtenerLoteSeleccionado();
@@ -102,6 +102,15 @@ async function enviarMerma(payload) {
       document.getElementById("error-modal-admin").style.display = "none";
       document.getElementById("pass-admin-modal").value = "";
       abrirModal("modal-auth-admin");
+      return false;
+    }
+    // RF 11.1: 5 contraseñas de Administrador incorrectas en 15 min -> 429. El aviso se muestra
+    // dentro del modal de contraseña (la merma no se aplicó).
+    if (resp.status === 429 && payload.password_admin) {
+      document.getElementById("pass-admin-modal").value = "";
+      const errModal = document.getElementById("error-modal-admin");
+      errModal.textContent = mensajeError(data, "Demasiados intentos, espera unos minutos.", 429);
+      errModal.style.display = "block";
       return false;
     }
     throw new Error(mensajeError(data, "No se pudo registrar la merma.", resp.status));

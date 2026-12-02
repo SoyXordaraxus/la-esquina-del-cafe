@@ -18,6 +18,11 @@ async function cargarEstado() {
       : data.proximo_respaldo;
     document.getElementById("lbl-ultimo-diario").textContent = data.ultimo_diario || "Aún no hay respaldo diario";
 
+    const inputHora = document.getElementById("input-hora-respaldo");
+    if (inputHora && document.activeElement !== inputHora) inputHora.value = data.hora_programada || "";
+    const inputRuta = document.getElementById("input-ruta-externa");
+    if (inputRuta && document.activeElement !== inputRuta) inputRuta.value = data.ruta_externa || "";
+
     const unidad = data.unidad_externa || {};
     const lbl = document.getElementById("lbl-unidad-externa");
     lbl.className = `badge ${CLASE_UNIDAD[unidad.estado] || "badge-gris"}`;
@@ -36,7 +41,7 @@ async function cargarRespaldos() {
   const tbody = document.getElementById("tabla-respaldos");
 
   if (!lista.length) {
-    tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; padding:18px;">Aún no hay respaldos generados. Haz clic en "Respaldar base de datos ahora".</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; padding:18px;">Aún no hay respaldos generados. Haz clic en "Hacer copia de seguridad ahora".</td></tr>`;
     return;
   }
 
@@ -55,14 +60,72 @@ async function cargarRespaldos() {
   `).join("");
 }
 
+/* ---------- Programación: hora del diario y unidad externa (RF 15) ---------- */
+const PATRON_HORA = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+function mostrarMsgConfig(texto, esError) {
+  const msg = document.getElementById("msg-config");
+  msg.className = esError ? "alerta-error" : "badge-verde";
+  msg.style.display = "block";
+  msg.style.padding = "12px 16px";
+  msg.style.borderRadius = "10px";
+  msg.textContent = texto;
+}
+
+async function enviarConfig(ruta, cuerpo, mensajeFalla) {
+  try {
+    const resp = await fetch(`${API_BKP}/${ruta}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(cuerpo),
+    });
+    const data = await leerJsonSeguro(resp);
+    if (!resp.ok) throw new Error(mensajeError(data, mensajeFalla, resp.status));
+    // Unidad no disponible (CA2): se guarda igual, pero se avisa al Administrador
+    mostrarMsgConfig(data.aviso_externo ? `${data.mensaje} ${data.aviso_externo}` : data.mensaje, !!data.aviso_externo);
+    await cargarEstado();
+  } catch (err) {
+    mostrarMsgConfig(mensajeExcepcion(err), true);
+  }
+}
+
+function confirmarGuardarHora() {
+  const hora = document.getElementById("input-hora-respaldo").value;
+  if (!PATRON_HORA.test(hora)) {
+    mostrarMsgConfig("Escribe una hora válida (HH:MM).", true);
+    return;
+  }
+  mostrarConfirmacion({
+    titulo: "¿Cambiar la hora del respaldo diario?",
+    mensaje: `La copia de seguridad automática se hará todos los días a las ${hora} (hora del negocio). ¿Deseas continuar?`,
+    textoConfirmar: "Sí, guardar hora",
+    onConfirmar: () => enviarConfig("hora", { hora }, "No se pudo guardar la hora del respaldo."),
+  });
+}
+
+function confirmarGuardarRuta() {
+  const ruta = document.getElementById("input-ruta-externa").value.trim();
+  mostrarConfirmacion({
+    titulo: "¿Cambiar la unidad externa?",
+    mensaje: ruta
+      ? `Las copias de seguridad se guardarán también en: ${ruta}. ¿Deseas continuar?`
+      : "Las copias de seguridad se guardarán solo en este equipo. ¿Deseas continuar?",
+    textoConfirmar: "Sí, guardar",
+    onConfirmar: () => enviarConfig("unidad-externa", { ruta }, "No se pudo guardar la unidad externa."),
+  });
+}
+
 document.addEventListener("DOMContentLoaded", async () => {
   await Promise.all([cargarEstado(), cargarRespaldos()]);
+
+  document.getElementById("btn-guardar-hora").addEventListener("click", confirmarGuardarHora);
+  document.getElementById("btn-guardar-ruta").addEventListener("click", confirmarGuardarRuta);
 
   document.getElementById("btn-respaldar-ahora").addEventListener("click", async () => {
     const btn = document.getElementById("btn-respaldar-ahora");
     const msg = document.getElementById("msg-respaldo");
     btn.disabled = true;
-    btn.textContent = "Generando respaldo...";
+    btn.textContent = "Generando copia de seguridad...";
 
     try {
       // El backend identifica al administrador por el token de la sesión
@@ -82,7 +145,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       msg.textContent = mensajeExcepcion(err);
     } finally {
       btn.disabled = false;
-      btn.textContent = "Respaldar base de datos ahora";
+      btn.textContent = "Hacer copia de seguridad ahora";
     }
   });
 });

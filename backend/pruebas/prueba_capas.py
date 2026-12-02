@@ -3,7 +3,7 @@ Prueba de CP-IMP-02 (Diseño v2.1, Fig. 1): separación por capas.
 Las reglas de negocio viven en los servicios del backend, los controladores (routes/)
 solo validan, aplican el rol y llaman al servicio, y el frontend solo pinta.
 
-  - POST /api/almacen/mermas/previsualizar: al Cajero NO le llega el costo (RF 11.2), solo
+  - POST /api/almacen/mermas/previsualizar: al Cajero NO le llega el costo (RI 4), solo
     si requiere autorización; al Administrador sí. El límite de $100 solo está en el backend.
   - /api/almacen/lotes y /api/almacen/mermas no envían costos al Cajero.
   - nivel_alerta (caducado / urgente <= 3 días / preventivo 4-5 / ninguno) viene del backend.
@@ -59,7 +59,7 @@ def tiene_dinero(obj):
     return any(k in texto for k in ("costo", "precio", "monto")) or re.search(r"\$\s?\d", texto) is not None
 
 
-print("== Previsualizar merma (RF 11.1 / RF 11.2)")
+print("== Previsualizar merma (RF 11.1 / RI 4)")
 r = c.post("/api/almacen/mermas/previsualizar", headers=K, json={"id_lote": cafe["id_lote"], "cantidad": 600})   # $210
 ok(r.status_code == 200 and r.json()["requiere_autorizacion"] is True, f"Cajero, merma de $210: requiere autorización -> {r.json()}")
 ok("costo" not in r.json() and not tiene_dinero({k: v for k, v in r.json().items() if k != "limite"}),
@@ -89,7 +89,7 @@ ok("costo_perdida" in c.get("/api/almacen/mermas", headers=A).json()["mermas"][0
 r = c.post("/api/almacen/mermas", headers=K, json={"id_lote": cafe["id_lote"], "cantidad": 600, "motivo": "Derrame"})
 ok(r.status_code == 403 and r.json()["detail"].startswith("AUTORIZACION_REQUERIDA"), "registrar > $100 sin clave sigue pidiendo autorización (403)")
 
-print("== nivel_alerta desde el backend (RF 6.1)")
+print("== nivel_alerta desde el backend (RI 1)")
 hoy = hoy_local()
 with SessionLocal() as db:
     id_pan = db.scalar(select(Insumo.id_insumo).where(Insumo.nombre == "Pan para panini"))

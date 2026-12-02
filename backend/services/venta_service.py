@@ -44,7 +44,7 @@ ROL_ADMIN = "Administrador"
 # RF 5 / RF 6: estado del lote (services/estados.py)
 MOTIVO_MERMA_CADUCIDAD = "Caducidad"   # del catálogo MOTIVOS_MERMA de inventario_service.py
 
-# RF 18: la cancelación no usa texto libre, solo motivos de catálogo.
+# RNF 5: la cancelación no usa texto libre, solo motivos de catálogo.
 MOTIVOS_CANCELACION = (
     "Error de captura",
     "Devolución del cliente",
@@ -170,7 +170,7 @@ def _max_porciones(ingredientes, stock: dict) -> int:
 
 def listar_productos_disponibles(db: Session) -> dict:
     """
-    Catálogo de Caja (RF 7.1). Por producto: receta y max_porciones con el stock
+    Catálogo de Caja (RI 2). Por producto: receta y max_porciones con el stock
     vigente (lotes Vigentes y no caducados según la fecha del negocio).
     'stock_insumos' permite a caja.js calcular el consumo combinado de la comanda,
     porque varios productos comparten insumos. Es solo ayuda en pantalla: el cobro
@@ -229,7 +229,7 @@ def categorias_de_caja(productos: list) -> list:
 
 def validar_comanda(db: Session, items: list) -> dict:
     """
-    RF 7 / RF 7.1 en el backend: con la comanda actual, cuántas unidades MÁS caben de cada
+    RF 7 / RI 2 en el backend: con la comanda actual, cuántas unidades MÁS caben de cada
     producto (los productos comparten insumos) y la comanda ajustada a lo disponible
     (cada renglón, en orden de captura, se reduce al máximo que alcanza; los que no caben
     se quitan). caja.js solo pinta esta respuesta; el cobro vuelve a validar todo.
@@ -585,17 +585,27 @@ def _consulta_ventas(fecha: date = None):
     return consulta
 
 
+def _ventas_filtradas(fecha: date = None, limite: int = 100):
+    """
+    Con fecha: TODAS las ventas de ese día del negocio (sin límite), para que la lista y
+    las tarjetas cuadren con el corte de caja y el reporte de ventas. Sin fecha: las
+    últimas `limite` ventas (botón "Últimas 100").
+    """
+    consulta = _consulta_ventas(fecha).order_by(Venta.id_venta.desc())
+    return consulta if fecha is not None else consulta.limit(limite)
+
+
 def listar_ventas(db: Session, fecha: date = None, limite: int = 100) -> list:
-    consulta = _consulta_ventas(fecha).order_by(Venta.id_venta.desc()).limit(limite)
-    return [_venta_a_dict(db, v, con_insumos=False) for v in db.scalars(consulta)]
+    return [_venta_a_dict(db, v, con_insumos=False) for v in db.scalars(_ventas_filtradas(fecha, limite))]
 
 
 def resumen_ventas(db: Session, fecha: date = None, limite: int = 100) -> dict:
     """
     Tarjetas del historial (mismas ventas que listar_ventas): brutas, cancelaciones y
     devoluciones, y netas = brutas - cancelaciones - devoluciones (RF 9).
+    Con fecha se calculan siempre con todas las ventas del día (sin límite).
     """
-    ventas = db.scalars(_consulta_ventas(fecha).order_by(Venta.id_venta.desc()).limit(limite)).all()
+    ventas = db.scalars(_ventas_filtradas(fecha, limite)).all()
     brutas = sum((_dec(v.total) for v in ventas), Decimal("0"))
     menos = sum((deducciones(v) for v in ventas), Decimal("0"))
     return {
@@ -634,7 +644,7 @@ def _restituir(db: Session, venta: Venta, id_usuario: int, partes: list, hoy: da
     partes = [(id_insumo, id_lote, cantidad, costo_aplicado | None)].
     Cada cantidad regresa a su MISMO lote si sigue vigente; si el lote ya caducó, se
     registra como merma automática con motivo "Caducidad". Registra los movimientos.
-    No hace commit: lo hace quien llama, dentro de su transacción (RF 19).
+    No hace commit: lo hace quien llama, dentro de su transacción (RNF 6).
     """
     restituidos, a_merma = [], []
     for id_insumo, id_lote, cantidad, costo_aplicado in partes:
@@ -708,7 +718,7 @@ def cancelar_venta(db: Session, id_venta: int, id_usuario: int, motivo: str) -> 
     No borra la venta: cambia su estado a 'cancelada'.
     Regresa a su lote lo que aún no se había devuelto (si hubo devoluciones parciales,
     solo las unidades restantes); si el lote ya caducó, esa cantidad se registra como merma.
-    Todo en una sola transacción (RF 19).
+    Todo en una sola transacción (RNF 6).
     """
     if motivo not in MOTIVOS_CANCELACION:
         raise DatosInvalidos("Motivo de cancelación no válido.")
@@ -766,7 +776,7 @@ def devolver_productos(db: Session, id_venta: int, id_usuario: int, motivo: str,
     renglones = [{"id_detalle": int, "cantidad": int}]. Por cada unidad devuelta regresa a
     los lotes de origen la parte proporcional de detalle_consumo_peps; si el lote caducó,
     va a merma. La venta no se elimina: queda 'devolucion_parcial' o, si ya se devolvió
-    todo, 'devuelta'. Todo en una sola transacción con la venta bloqueada (RF 19).
+    todo, 'devuelta'. Todo en una sola transacción con la venta bloqueada (RNF 6).
     """
     if motivo not in MOTIVOS_CANCELACION:
         raise DatosInvalidos("Motivo de devolución no válido.")

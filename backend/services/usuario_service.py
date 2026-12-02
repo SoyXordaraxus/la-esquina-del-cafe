@@ -1,7 +1,7 @@
 """
 Servicio de usuarios (capa de Servicios, Diseño v2.1 Fig. 1): alta, edición, estado,
-política de contraseñas (RF 1, RF 1.1, RF 14), inicio de sesión y recuperación con
-código maestro (RF 1.2). Cada escritura va en una transacción con su bitácora.
+política de contraseñas (RF 1, RNF 1, RF 14), inicio de sesión y recuperación con
+código maestro (RF 1.1). Cada escritura va en una transacción con su bitácora.
 """
 import hmac
 import re
@@ -42,7 +42,7 @@ def normalizar_correo(correo: Optional[str]) -> Optional[str]:
 
 
 def validar_politica(contrasena: str) -> None:
-    """RF 1.1: solo letras y números, mínimo 8, con al menos una letra y un número."""
+    """RNF 1: solo letras y números, mínimo 8, con al menos una letra y un número."""
     if not cumple_politica(contrasena):
         raise DatosInvalidos(MENSAJE_POLITICA)
 
@@ -202,7 +202,7 @@ def editar_usuario(db: Session, id_admin: int, id_usuario: int, nombre_usuario: 
         raise
 
 
-# ---------------------------------------------------------------- sesión (RF 1, RF 1.2)
+# ---------------------------------------------------------------- sesión (RF 1, RF 1.1)
 def iniciar_sesion(db: Session, usuario: str, contrasena: str) -> dict:
     user_input = (usuario or "").strip()
     pass_input = (contrasena or "").strip()
@@ -304,7 +304,7 @@ def recuperar_contrasena(db: Session, usuario: str, codigo_maestro: str, nueva_c
         if not hmac.compare_digest(codigo, CODIGO_MAESTRO_RECUPERACION.encode("utf-8")):
             raise NoAutorizado("El Código Maestro de recuperación es incorrecto.")
 
-        nueva_pass = nueva_contrasena or ""   # sin strip: los espacios no cumplen la política (RF 1.1)
+        nueva_pass = nueva_contrasena or ""   # sin strip: los espacios no cumplen la política (RNF 1)
         if not user_input:
             raise DatosInvalidos("Escribe tu usuario o correo.")
         validar_politica(nueva_pass)

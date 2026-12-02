@@ -51,23 +51,24 @@ se usa desde el navegador.
 
 | Módulo (pantalla) | Qué hace | RF |
 |---|---|---|
-| Inicio de sesión (`login.html`) | Login con usuario o correo y contraseña; sesión con token firmado y menú según el rol. Recuperación de contraseña con código maestro. | RF 1, 1.1, 1.2 |
-| Panel principal (`inicio.html`) | Ventas netas y tickets del día, alertas de caducidad y de existencias (con su nivel: caducado, urgente, preventivo, stock bajo) y botones que llevan a la acción (reabastecer, registrar merma, ver lote). | RF 6.1, 9, 10 |
-| Caja (`caja.html`) | Comanda y **cobro rápido en 3 toques** (ver abajo). Muestra qué productos se pueden vender según el stock compartido entre recetas; el backend vuelve a validar el stock y descuenta los insumos por PEPS en una sola transacción. Avisos sin ventanas que haya que cerrar. Si el cobro se rechaza por falta de insumos, la comanda se conserva y "Ajustar comanda" la reduce a lo disponible (lo calcula el backend). Botón **Corte de caja** para el cierre del día por el Barista/Cajero. | RF 7, 7.1, 15, 16, 19 |
-| Recepción (`recepcion.html`) | Entrada de lotes con **Lote** (código impreso por el proveedor en el empaque, p. ej. LA-011126; identifica el grupo con la misma caducidad y es único por insumo), proveedor, **costo por unidad de compra** (el precio de la factura, p. ej. $22 por L; el costo por unidad base es costo ÷ factor de conversión), caducidad (no puede ser pasada) y **Nota de recepción (opcional)**: texto libre corto (máx. 30), sin repetirse para el mismo insumo; se guarda en `numero_factura` (Diseño v2.1). RF 4 no pide factura. Convierte a la unidad base y solo acepta la unidad base, su múltiplo (kg ↔ g, L ↔ ml) o la unidad de compra del catálogo con su factor (1 cja = 50 pza); el selector muestra solo esas. La **Fecha de recepción** se muestra como texto de solo lectura (fecha y hora actuales del negocio): la asigna el sistema con su reloj al guardar y nadie puede editarla; la tabla de lotes la muestra en su propia columna. | RF 2, 4, 4.1, 18 |
-| Mermas (`mermas.html`) | Baja de insumos por motivo de catálogo. Si la pérdida supera $100.00 MXN se pide la contraseña de un Administrador activo, sin importar el rol de quien la registre (también al propio Administrador); con $100.00 o menos no se pide. El Cajero no ve el monto exacto (el costo ni siquiera llega a su navegador: el backend solo le dice si hará falta la autorización). | RF 11, 11.1, 11.2, 14 |
-| Inventario / Semáforo (`semaforo.html`) | Existencias por insumo contra su mínimo de reposición: verde (más de 120 %), amarillo (más de 100 % y hasta 120 %), rojo (100 % o menos). Con umbral mínimo 0 no hay porcentaje: se muestra «Sin mínimo», verde si hay existencias y rojo si no hay (0 ≤ 0), igual que la alerta de stock bajo del Panel. Excluye lotes caducados o agotados, usa la misma existencia vigente que Caja, Panel y Caducidades, y se actualiza solo (al volver a la pestaña y cada 15 s). | RF 10, 10.1 |
-| Caducidades (`caducidades.html`) | Lotes por vencer (alerta hasta 5 días antes). La caducidad de todos los lotes se revisa cada vez que el sistema se inicia y una vez al día (al cambiar el día del negocio): un lote pasa a "Caducado" cuando la fecha actual es posterior a su caducidad (si caduca hoy sigue Vigente todo el día) y la bitácora registra cuántos lotes caducaron. Los que llegan a 0 pasan a "Agotado". | RF 5, 6, 6.1 |
-| Insumos (`insumos.html`) | Catálogo maestro: unidad base, unidad de compra (kg, L, cja, paq, g, ml o pza), factor de conversión, mínimo de reposición. Con kg sobre g o L sobre ml el factor es siempre 1000 (se llena solo y no se puede editar; el backend rechaza otro valor), así la cantidad recibida y el costo por unidad base cuadran. Editar, activar/desactivar y eliminar con confirmación. | RF 2, 14, 18 |
-| Productos (`productos.html`) | Productos de venta con su receta (insumos y cantidades). Cambiar el precio no altera las ventas ya registradas. | RF 3, 14, 18 |
-| Ventas (`ventas.html`) | Historial con tarjetas de ventas brutas, cancelaciones/devoluciones y netas; detalle (precio cobrado e insumos descontados por lote); **cancelación** de la venta completa o **devolución de productos específicos** solo por el Administrador, con motivo de catálogo y confirmación Sí/No; consulta y cierre del corte de caja. | RF 3, 9, 14, 18 |
-| Reportes (`reportes.html`) | Reportes de ventas, consumo de insumos y mermas por periodo; exportación a PDF y CSV (para Excel), generados localmente. | RF 12, 20 |
-| Usuarios (`usuarios.html`) | Alta y edición de usuarios (Administrador / Cajero), activar/desactivar con confirmación; correo opcional; contraseñas de al menos 8 caracteres, solo letras y números (sin símbolos ni espacios). | RF 1, 1.1, 14 |
+| Inicio de sesión (`login.html`) | Login con usuario o correo y contraseña; sesión con token firmado y menú según el rol. Recuperación de contraseña con código maestro. | RF 1, 1.1; RNF 1 |
+| Panel principal (`inicio.html`) | Ventas netas y tickets del día; la tarjeta «Próximos a caducar» cuenta solo los lotes que vencen en 5 días o menos y no están caducados (la misma cifra «por vencer» de Caducidades); alertas de caducidad y de existencias (con su nivel: caducado, urgente, preventivo, stock bajo) y botones que llevan a la acción (reabastecer, registrar merma, ver lote). | RI 1; RF 9, 10 |
+| Caja (`caja.html`) | Comanda y **cobro rápido en 3 toques** (ver abajo). Muestra qué productos se pueden vender según el stock compartido entre recetas; el backend vuelve a validar el stock y descuenta los insumos por PEPS en una sola transacción. Avisos sin ventanas que haya que cerrar. Si el cobro se rechaza por falta de insumos, la comanda se conserva y "Ajustar comanda" la reduce a lo disponible (lo calcula el backend). Botón **Corte de caja** para el cierre del día por el Barista/Cajero. | RF 7; RI 2; RNF 2, 3, 6 |
+| Recepción (`recepcion.html`) | Entrada de lotes con **Lote** (código impreso por el proveedor en el empaque, p. ej. LA-011126; identifica el grupo con la misma caducidad y es único por insumo), proveedor, **costo por unidad de compra** (el precio de la factura, p. ej. $22 por L; el costo por unidad base es costo ÷ factor de conversión), caducidad (no puede ser pasada) y **Nota de recepción (opcional)**: texto libre corto (máx. 30); puede repetirse, también para el mismo insumo (una misma factura puede traer dos lotes de leche con distinta caducidad: cada uno con su código de lote y la misma nota); lo único que no se repite por insumo es el código de lote; se guarda en `numero_factura` (Diseño v2.1). RF 4 no pide factura. Convierte a la unidad base y solo acepta la unidad base, su múltiplo (kg ↔ g, L ↔ ml) o la unidad de compra del catálogo con su factor (1 cja = 50 pza); el selector muestra solo esas. La **Fecha de recepción** se muestra como texto de solo lectura (fecha y hora actuales del negocio): la asigna el sistema con su reloj al guardar y nadie puede editarla; la tabla de lotes la muestra en su propia columna. | RF 2, 4, 4.1; RNF 5 |
+| Mermas (`mermas.html`) | Baja de insumos por motivo de catálogo. Si la pérdida supera $100.00 MXN se pide la contraseña de un Administrador activo, sin importar el rol de quien la registre (también al propio Administrador); con $100.00 o menos no se pide. Máximo 5 contraseñas incorrectas en 15 minutos por usuario (luego «Demasiados intentos, espera unos minutos.» en el modal); cada intento fallido queda en la bitácora. El Cajero no ve el monto exacto (el costo ni siquiera llega a su navegador: el backend solo le dice si hará falta la autorización). | RF 11, 11.1, 14; RI 4 |
+| Inventario / Semáforo (`semaforo.html`) | Existencias por insumo contra su mínimo de reposición: verde (más de 120 %), amarillo (más de 100 % y hasta 120 %), rojo (100 % o menos). Con umbral mínimo 0 no hay porcentaje: se muestra «Sin mínimo», verde si hay existencias y rojo si no hay (0 ≤ 0), igual que la alerta de stock bajo del Panel. Excluye lotes caducados o agotados, usa la misma existencia vigente que Caja, Panel y Caducidades, y se actualiza solo (al volver a la pestaña y cada 15 s). | RF 10; RI 3 |
+| Caducidades (`caducidades.html`) | Lotes por vencer (alerta hasta 5 días antes). La caducidad de todos los lotes se revisa cada vez que el sistema se inicia y una vez al día (al cambiar el día del negocio): un lote pasa a "Caducado" cuando la fecha actual es posterior a su caducidad (si caduca hoy sigue Vigente todo el día) y la bitácora registra cuántos lotes caducaron. Los que llegan a 0 pasan a "Agotado". | RF 5, 6; RI 1 |
+| Insumos (`insumos.html`) | Catálogo maestro: unidad base, unidad de compra (kg, L, cja, paq, g, ml o pza), factor de conversión, mínimo de reposición. Con kg sobre g o L sobre ml el factor es siempre 1000 (se llena solo y no se puede editar; el backend rechaza otro valor), así la cantidad recibida y el costo por unidad base cuadran. Editar, activar/desactivar y eliminar con confirmación. | RF 2, 14; RNF 5 |
+| Productos (`productos.html`) | Productos de venta con su receta (insumos y cantidades). Cambiar el precio no altera las ventas ya registradas. | RF 3, 14; RNF 5 |
+| Ventas (`ventas.html`) | Historial con tarjetas de ventas brutas, cancelaciones/devoluciones y netas; detalle (precio cobrado e insumos descontados por lote); **cancelación** de la venta completa o **devolución de productos específicos** solo por el Administrador, con motivo de catálogo y confirmación Sí/No; consulta y cierre del corte de caja. | RF 3, 9, 14; RNF 5 |
+| Reportes (`reportes.html`) | Reportes de ventas, consumo de insumos y mermas por periodo; exportación a PDF y CSV (para Excel), generados localmente. | RF 12; RNF 7 |
+| Usuarios (`usuarios.html`) | Alta y edición de usuarios (Administrador / Cajero), activar/desactivar con confirmación; correo opcional; contraseñas de al menos 8 caracteres, solo letras y números (sin símbolos ni espacios). | RF 1, 14; RNF 1 |
 | Bitácora (`bitacora.html`) | Registro de solo lectura de inicios de sesión, cambios de catálogo, ventas, cancelaciones, devoluciones, cortes, mermas, respaldos, etc. La base de datos rechaza cualquier modificación o borrado (triggers). | RF 13 |
-| Respaldos (`respaldos.html`) | Respaldo `.sql` manual, diario a una hora programada y al cerrar el sistema; copia a unidad externa e histórico de 30 días. | RF 21 |
+| Respaldos (`respaldos.html`) | Respaldo `.sql` manual, diario a una hora programada y al cerrar el sistema; copia a unidad externa e histórico de 30 días. | RF 15 |
 
 Todos los textos, menús y alertas usan el vocabulario del negocio (insumo, receta, comanda,
-merma, lote) y nunca los términos técnicos tabla, campo, consulta, llave ni índice (RNF 4);
+merma, lote) y nunca los términos técnicos tabla, campo, consulta, llave, índice ni «base de
+datos» (en pantalla se dice «copia de seguridad» o «información del sistema») (RNF 4);
 en el Semáforo los insumos se llaman «insumos» (producto es lo que se vende).
 `prueba_terminologia.py` lo revisa en todo el frontend y en los mensajes del backend.
 
@@ -82,6 +83,11 @@ en el Semáforo los insumos se llaman «insumos» (producto es lo que se vende).
   `devuelta` → **Con devolución (total)**, `cancelada` → **Cancelada**; en la base se guardan
   igual que antes. El reporte de ventas cuenta las **Ventas finalizadas**. Ventas netas = total − devuelto, en el historial, los reportes, el
   Panel y el corte.
+- **Historial de un día**: al filtrar por fecha, la lista y las tarjetas (ventas brutas,
+  cancelaciones y devoluciones, netas) toman **todas** las ventas de ese día, sin límite, así que
+  cuadran con el corte de caja y con el reporte de ventas aunque haya más de 100 tickets. La tabla
+  se muestra de 100 en 100 con "Mostrar más"; las tarjetas siempre suman el día completo. El botón
+  "Últimas 100" (sin fecha) muestra las 100 ventas más recientes, como antes.
 - **Corte de caja**: el Barista/Cajero lo cierra desde Caja ("Corte de caja") y el
   Administrador lo consulta (y también puede cerrarlo) desde Ventas. Efectivo esperado =
   ventas en efectivo − cancelaciones en efectivo − devoluciones en efectivo (por fecha de la
@@ -95,7 +101,7 @@ en el Semáforo los insumos se llaman «insumos» (producto es lo que se vende).
   cierre recalcula con todas las ventas del día. Caja detecta la reapertura sola (revisa cada 30 s
   mientras el corte está cerrado).
 
-### Cobro rápido en Caja (RF 16: máximo 3 interacciones)
+### Cobro rápido en Caja (RNF 3: máximo 3 interacciones)
 
 Una venta de un solo producto se completa en **3 toques con cualquier forma de pago**; el
 aviso de "Venta registrada" (con el cambio) desaparece solo, no hay que cerrarlo.
@@ -221,8 +227,9 @@ y que la base tenga datos; luego arranca el servidor en el puerto 8000 y abre el
 <http://127.0.0.1:8000/login.html>. Si algo falla, muestra el motivo en español y espera una
 tecla antes de cerrar la ventana.
 
-Para apagar el sistema presiona **Ctrl+C** en la ventana negra (así se genera el respaldo
-"al cerrar"; si cierras la ventana con la X, ese respaldo no se hace).
+Para apagar el sistema presiona **Ctrl+C** en la ventana negra. El respaldo "al cerrar" se
+genera tanto con Ctrl+C como al cerrar la ventana con la X, al cerrar sesión o al apagar
+Windows (en esos casos Windows da unos 5 segundos; la copia se hace en ese tiempo).
 
 La documentación interactiva del API queda en <http://127.0.0.1:8000/docs>.
 
@@ -397,8 +404,8 @@ En Windows se escriben en `.env` (ver `.env.ejemplo`); en Linux/macOS se exporta
 | `CODIGO_MAESTRO` | Código para recuperar contraseñas desde el login. Si no se define, se genera uno aleatorio en el primer arranque, se muestra una sola vez en la consola y se guarda en `backend/.codigo_maestro`. Los valores de ejemplo publicados se ignoran. | aleatorio local | `EJEMPLO-NO-FUNCIONA` (ficticio, se ignora) |
 | `TZ_NEGOCIO` | Zona horaria del negocio: define "hoy", los filtros por día y las horas mostradas. En la base todo se guarda en UTC. | `America/Mexico_City` | `America/Monterrey` |
 | `SESION_HORAS` | Horas que dura una sesión antes de pedir login otra vez. | `12` | `8` |
-| `HORA_RESPALDO` | Hora del respaldo diario (`HH:MM`, hora del negocio). Si el equipo está apagado a esa hora, el respaldo se hace al arrancar. Un valor inválido usa 23:00. | `23:00` | `22:30` |
-| `RUTA_RESPALDO_EXTERNO` | Carpeta de la unidad externa donde se copia cada respaldo, con retención de 30 días. **La carpeta debe existir**: no se crea sola, para no escribir en el disco interno cuando la USB no está conectada. Si no está definida o no está disponible, el respaldo queda solo en local y se registra un aviso. | sin definir | `E:\RespaldosCafe` · `/media/usb/respaldos` |
+| `HORA_RESPALDO` | Hora del respaldo diario (`HH:MM`, hora del negocio). Si el equipo está apagado a esa hora, el respaldo se hace al arrancar. Un valor inválido usa 23:00. **La hora guardada desde la pantalla Respaldos tiene prioridad.** | `23:00` | `22:30` |
+| `RUTA_RESPALDO_EXTERNO` | Carpeta de la unidad externa donde se copia cada respaldo, con retención de 30 días. **La carpeta debe existir**: no se crea sola, para no escribir en el disco interno cuando la USB no está conectada. Si no está definida o no está disponible, el respaldo queda solo en local y se registra un aviso. **La carpeta guardada desde la pantalla Respaldos tiene prioridad.** | sin definir | `E:\RespaldosCafe` · `/media/usb/respaldos` |
 | `PUERTO` | Puerto del servidor (`iniciar.bat` e `iniciar.sh`). Las páginas servidas por el sistema llaman al API en su mismo origen, así que funciona con cualquier puerto; el 8000 fijo de `config.js` solo se usa al abrir el HTML con doble clic (`file://`) o con un servidor estático externo. | `8000` | `8080` |
 | `HOST` | Interfaz donde escucha el servidor (solo `iniciar.bat`; `iniciar.sh` usa `0.0.0.0`). Con `0.0.0.0` se puede entrar desde otros equipos de la red. | `127.0.0.1` | `0.0.0.0` |
 
@@ -453,11 +460,16 @@ conteo. El conteo vive en la memoria del servidor: reiniciarlo lo borra. El logi
 qué falló (usuario inexistente, contraseña incorrecta o demasiado corta dan el mismo mensaje).
 «Olvidé mi contraseña» tiene el mismo límite (5 intentos fallidos por cuenta en 15 minutos, 429
 con el mismo mensaje) con un conteo **aparte**: bloquear la recuperación no bloquea el login ni
-al revés.
+al revés. La **contraseña de Administrador en Mermas** (RF 11.1) también: 5 contraseñas
+incorrectas en 15 minutos por el usuario que captura (conteo `merma:id:<id_usuario>`, aparte del
+login) → 429 con el mismo mensaje, sin aplicar la merma, aunque luego se escriba la correcta; una
+autorización correcta reinicia el conteo.
 
 **Bitácora de seguridad.** Además de `SESION_INICIADA`: `SESION_FALLIDA` (cada intento fallido,
 con el número de intento), `SESION_BLOQUEADA`, `SESION_CERRADA`, `RECUPERACION_CONTRASENA`,
-`RECUPERACION_FALLIDA` (con el motivo y el número de intento) y `RECUPERACION_BLOQUEADA`. Nunca se guardan la contraseña ni el código intentados. La
+`RECUPERACION_FALLIDA` (con el motivo y el número de intento), `RECUPERACION_BLOQUEADA`,
+`AUTORIZACION_MERMA_FALLIDA` (qué merma y el número de intento; se guarda aunque la merma se
+anule) y `AUTORIZACION_MERMA_BLOQUEADA`. Nunca se guardan la contraseña ni el código intentados. La
 bitácora exige un usuario: si el intento es con un usuario que no existe, se anota en el primer
 Administrador y el detalle dice «cuenta inexistente '…'».
 
@@ -583,20 +595,21 @@ se prueban con Node si está instalado (si no, esas comprobaciones se omiten).
 | `prueba_bitacora_inmutable.py` | La bitácora rechaza UPDATE/DELETE en la base (triggers) e INSERT sigue funcionando (RF 13). |
 | `prueba_cache_estaticos.py` | `.js` y `.css` con `Cache-Control: no-cache` + ETag (304 si no cambiaron, versión nueva si se actualizaron); `.html` con `no-store`. |
 | `prueba_caja_sin_backend.py` | Caja sin catálogo simulado: sin backend avisa y no permite cobrar. |
-| `prueba_caja_stock_factura.py` | Límite de la comanda según el stock compartido (validar-comanda, RF 7, 7.1). |
+| `prueba_caja_stock_factura.py` | Límite de la comanda según el stock compartido (validar-comanda, RF 7; RI 2). |
 | `prueba_capas.py` | Separación por capas: controladores sin acceso directo a la BD, servicios sin FastAPI, mismas URLs, merma previsualizada sin costo para el Cajero, nivel_alerta del backend. |
 | `prueba_caducidades_programadas.py` | Al iniciar el sistema los lotes vencidos pasan a Caducado sin abrir ninguna pantalla; el que caduca hoy sigue Vigente; al cambiar el día se revisa otra vez (una vez por día); bitácora con cuántos caducaron solo si fueron > 0; el hilo se detiene al cerrar (RF 6). |
 | `prueba_caducidad_recepcion.py` | La columna Caducidad de la tabla de lotes de Recepción muestra «No perecedero» (nunca «null») para insumos no perecederos. |
 | `prueba_catalogos_estado.py` | Editar, desactivar/activar y eliminar insumos y productos. |
 | `prueba_categorias_caja.py` | Pestañas de Caja generadas con las categorías de los productos activos (Panadería y Repostería aparecen y se venden); nombres escapados. |
 | `prueba_clave_sesion.py` | Sin `SECRET_KEY` se genera una clave aleatoria en `backend/.clave_sesion` (0600) y se reutiliza; un token firmado con la clave fija antigua → 401. |
-| `prueba_cobro_rapido.py` | Venta de un producto en 3 toques con pago exacto, tarjeta o billete; sin `alert()`; Enter y doble toque (RF 16). |
+| `prueba_cobro_rapido.py` | Venta de un producto en 3 toques con pago exacto, tarjeta o billete; sin `alert()`; Enter y doble toque (RNF 3). |
 | `prueba_codigo_maestro.py` | Sin `CODIGO_MAESTRO` se genera uno aleatorio, se muestra una sola vez y se reutiliza; el código antiguo publicado ya no sirve; cada recuperación (exitosa o fallida) queda en bitácora. |
 | `prueba_confirmaciones.py` | Diálogo Sí/No único en eliminar, cancelar, devolver y desactivar; "Desactivar" cuando no se puede eliminar (RF 14). |
-| `prueba_contrasenas.py` | Contraseña solo con letras y números, mínimo 8, en alta, edición y recuperación (RF 1.1). |
+| `prueba_contrasenas.py` | Contraseña solo con letras y números, mínimo 8, en alta, edición y recuperación (RNF 1). |
 | `prueba_corte_bloquea_cobro.py` | Con el corte del día cerrado, el cobro se bloquea (409 «El corte de hoy ya se cerró», sin venta ni descuento); Caja deshabilita Cobrar y muestra el aviso; el corte de ayer no afecta hoy. |
 | `prueba_costo_lote.py` | Convención única del costo de lote: por unidad de compra (factura), costo base = costo ÷ factor en mermas, PEPS y reportes; leche $22/L, merma de 5 L = $110 pide autorización; `DECIMAL(12,4)`. |
 | `prueba_devolucion_parcial.py` | Devolución de productos específicos (con lote caducado a merma), cancelación posterior, tarjetas del historial y corte de caja por el Cajero (RF 9). |
+| `prueba_historial_dia_completo.py` | Día con 130 tickets: con `?fecha=` la lista trae todas las ventas y las tarjetas suman el día completo (incluidas una cancelación y una devolución en ventas viejas), igual que el corte de caja y el reporte de ventas; sin fecha siguen las últimas 100; la tabla pagina con «Mostrar más». |
 | `prueba_dialogos_insumos.py` | Insumo usado en productos activos: Eliminar y Desactivar solo informan y listan los productos (sin ofrecer Desactivar); «Esta acción no se puede deshacer» solo en acciones irreversibles (diálogo real de `menu.js`). |
 | `prueba_estados_venta.py` | Etiquetas de los estados en Ventas (lista y detalle): Finalizada, Con devolución, Con devolución (total), Cancelada, con los mismos valores en `venta.estado`; columna «Ventas finalizadas» en la vista previa, PDF y CSV; ningún texto visible dice «Completada» (RF 7 CA2, RF 9 CA3). |
 | `prueba_errores_sesion.py` | Mensajes de error y cierre de sesión. |
@@ -610,23 +623,26 @@ se prueban con Node si está instalado (si no, esas comprobaciones se omiten).
 | `prueba_logout.py` | Tras `POST /api/auth/logout` el token anterior → 401 (CP-FUN-20); cambiar la contraseña cierra las sesiones anteriores; `menu.js` llama al logout. |
 | `prueba_lote.py` | Campo Lote en Recepción: obligatorio, formato, único por insumo y visible en todas las pantallas y reportes (RF 4). |
 | `prueba_merma_autorizacion_admin.py` | Merma > $100 pide la contraseña de un Administrador activo a Cajero **y** Administrador (RF 11.1, SRS v1.2): $100.00 exactos no la piden, contraseña correcta aplica, incorrecta / de Admin desactivado / del Cajero anula sin tocar el inventario; RI 4 (monto solo al Admin); textos de `mermas.html`/`mermas.js`. |
-| `prueba_merma_sin_costo_cajero.py` | `POST /api/almacen/mermas` no devuelve el costo al Cajero (RF 11.2); el Administrador sí lo recibe; ninguna respuesta del Cajero trae claves de costo. |
+| `prueba_merma_intentos.py` | Contraseña de Administrador en Mermas: 5 incorrectas en 15 min por usuario → 429 «Demasiados intentos…» sin aplicar la merma (ni con la correcta); bitácora `AUTORIZACION_MERMA_FALLIDA` (sin la contraseña) / `AUTORIZACION_MERMA_BLOQUEADA`; conteo aparte del login y por usuario; la autorización correcta lo reinicia; `mermas.js` muestra el aviso en el modal (RF 11.1). |
+| `prueba_merma_sin_costo_cajero.py` | `POST /api/almacen/mermas` no devuelve el costo al Cajero (RI 4); el Administrador sí lo recibe; ninguna respuesta del Cajero trae claves de costo. |
 | `prueba_migraciones.py` | Migraciones sobre una base con el esquema anterior: idempotentes y el sistema funciona después. |
+| `prueba_montos_centavos.py` | Campos de dinero con centavos: precio de venta `step="0.01" min="0.01"` (como el backend), efectivo recibido y efectivo contado del corte (Caja y Ventas) `step="0.01"`; ningún campo numérico con `step="0.50"`; el backend acepta $45.90 / $39.99 y cobra con $50.30. |
 | `prueba_nombres_duplicados.py` | Productos e insumos rechazan nombres repetidos sin distinguir mayúsculas, acentos en mayúscula ni espacios; al editar, el propio nombre no cuenta. |
-| `prueba_nota_recepcion.py` | Nota de recepción opcional (antes factura `FAC-####`): texto libre de hasta 30 caracteres, única por insumo si se captura; ayuda bajo el campo Lote. |
+| `prueba_nota_recepcion.py` | Nota de recepción opcional (antes factura `FAC-####`): texto libre de hasta 30 caracteres que puede repetirse, también para el mismo insumo (dos lotes de la misma factura con distinta caducidad); el código de lote sigue siendo único por insumo (409); ayuda bajo el campo Lote (RF 4). |
+| `prueba_panel_caducar.py` | «Próximos a caducar» del Panel = «por vencer» de Caducidades (3 por vencer + 2 caducados → 3, no 5); los caducados se cuentan aparte y siguen en la tabla de alertas. |
 | `prueba_panel_acciones.py` | Botones de acciones del panel principal y badges. |
 | `prueba_puerto_api.py` | `config.js` usa el mismo origen cuando la página la sirve FastAPI (marca `/servidor-api.js`), con cualquier `PUERTO`; el 8000 fijo solo para `file://` y servidores estáticos externos. |
 | `prueba_reabrir_corte.py` | «Reabrir corte» solo para el Administrador (403 al Cajero), con confirmación Sí/No y bitácora; Caja vuelve a cobrar y el siguiente cierre recalcula con todas las ventas del día. |
 | `prueba_recepcion_validaciones.py` | Recepción rechaza costo negativo y proveedor inexistente (400, sin crear lote); costo 0 y sin proveedor sí se aceptan. |
 | `prueba_reiniciar.py` | `preparar.py reiniciar` sobre una base con datos viejos: pide SI, respaldo previo, seed nuevo (Panqué y sus 4 insumos, sin insumos duplicados) y no borra respaldos existentes. |
 | `prueba_reportes.py` | Reportes PDF y CSV de ventas, consumo y mermas (RF 12). |
-| `prueba_respaldos.py` | Respaldo diario programado, recuperación al arrancar, sin duplicados, unidad externa, retención de 30 días, folio y endpoint de estado (RF 21). |
+| `prueba_respaldos.py` | Respaldo diario programado, recuperación del diario perdido (al arrancar y al día siguiente antes de la hora), sin duplicados, unidad externa, retención de 30 días, folio, endpoint de estado, hora y unidad externa elegidas en la pantalla (archivo local, prioridad, validación HH:MM, bitácora) y respaldo al cerrar sin duplicarse (manejador de consola de Windows + shutdown) (RF 15). |
 | `prueba_respaldos_texto.py` | La pantalla de Respaldos no usa términos técnicos (.SQL, tablas). |
 | `prueba_semaforo_minimo_cero.py` | Umbral mínimo 0: con existencias → verde, sin existencias → rojo, sin porcentaje («Sin mínimo» en `semaforo.js`); rojo en el Semáforo ⇔ stock bajo en el Panel (RI 3, RF 10). |
 | `prueba_semaforo_umbrales.py` | Semáforo con el porcentaje sin redondear: 2500/2499 → amarillo, 120 % exacto → amarillo, 2500/2079 (120.25 %) → verde; mínimo 0 según SRS v1.2. |
 | `prueba_seed.py` | Datos iniciales: un insumo por concepto, Panqué de mantequilla, recetas coherentes y ventas reales. |
 | `prueba_stock_insuficiente.py` | Cobro con stock insuficiente -> 409 sin efectos; cobros simultáneos sin vender de más (SQLite y MySQL); "Ajustar comanda" (RF 7). |
-| `prueba_terminologia.py` | Ningún texto visible del frontend (texto y atributos visibles de los `.html`, cadenas de los `.js`) ni mensaje del backend usa tabla, campo, consulta/consultar, llave o índice, con cualquier mayúscula o acento (ids y clases no cuentan); en el Semáforo no aparece «producto(s)» (RNF 4). |
+| `prueba_terminologia.py` | Ningún texto visible del frontend (texto y atributos visibles de los `.html`, cadenas de los `.js`) ni mensaje del backend usa tabla, campo, consulta/consultar, llave, índice o «base de datos», con cualquier mayúscula o acento (ids, clases y mensajes del log del servidor no cuentan); en el Semáforo no aparece «producto(s)» (RNF 4). |
 | `prueba_unidad_base_insumo.py` | La unidad base de un insumo con lotes, recetas o movimientos no se puede cambiar (409 que sugiere crear un insumo nuevo); selector deshabilitado en `insumos.js`. |
 | `prueba_unidades_recepcion.py` | Recepción solo acepta la unidad base, su múltiplo (kg↔g, L↔ml) o la unidad de compra del catálogo; 2 cja de "Vasos 12 oz" = 100 pza, leche con kg → 400; selector de recepcion.js con las unidades del insumo. |
 | `prueba_unidades_selectores.py` | Unidad base visible en los selectores de insumo de recetas, recepción y mermas. |
@@ -681,16 +697,38 @@ La existencia vigente (Inventario, Caja, Panel y Caducidades) se calcula en un s
 `RUTA_RESPALDO_EXTERNO` apunta a una carpeta existente, cada respaldo también se copia ahí.
 En ambas carpetas se borran solos los respaldos de más de 30 días.
 
-**Cuándo se generan:**
+**Cuándo se generan (RF 15):**
 
-- **Diario**, a la hora `HORA_RESPALDO` (23:00 por omisión). Si la computadora estaba apagada a
-  esa hora, se hace al arrancar el sistema. Nunca se genera más de uno por día.
-- **Al cerrar el sistema** (Ctrl+C en la ventana del servidor).
-- **Manual**, con el botón "Respaldar base de datos ahora" en la pantalla Respaldos.
+- **Diario**, a la hora programada (23:00 por omisión). Cada minuto, y al arrancar, el sistema
+  calcula el último horario programado que ya pasó (hoy a esa hora si ya pasó; si no, ayer a esa
+  hora) y, si no hay un respaldo diario hecho desde ese momento, lo genera. Así se recupera el
+  diario perdido aunque la computadora haya estado apagada a la hora programada, incluso si se
+  enciende al día siguiente antes de la hora (después, a la hora de ese día, se hace el de hoy).
+  No se duplica: un candado de hilo + un candado de archivo (`backups/.respaldo_diario.lock`)
+  evitan que dos procesos lo generen a la vez. En una instalación nueva, sin ningún diario, el
+  primero se hace al arrancar.
+- **Al cerrar el sistema**: con Ctrl+C (evento shutdown) y, en Windows, también al cerrar la
+  ventana de la consola con la X, cerrar sesión o apagar el equipo (`SetConsoleCtrlHandler` con
+  `ctypes`, sin dependencias nuevas; la copia se hace en los ~5 s que da Windows). Se genera una
+  sola vez por arranque: si ya la hizo el cierre de la ventana, el shutdown no la repite. En
+  Linux/Codespaces solo aplica Ctrl+C.
+- **Manual**, con el botón "Hacer copia de seguridad ahora" en la pantalla Respaldos.
 
-La pantalla Respaldos muestra la hora programada, el próximo respaldo, el último diario, el
-estado de la unidad externa y el historial con folio fijo (`BKP-20261122-230000-D`), tipo,
-ubicación y descarga del `.sql`.
+**Hora programada y unidad externa desde la pantalla.** En Respaldos > *Programación de copias*
+el Administrador elige la hora del diario (`HH:MM`) y la carpeta de la unidad externa; cada cambio
+pide confirmación y queda en la bitácora (`RESPALDO_HORA_CAMBIADA`, `RESPALDO_RUTA_EXTERNA`). Se
+guardan en el archivo local `backend/.config_respaldos.json` (no se sube a git; no se usa la base
+de datos), que se lee en cada uso, así que no hace falta reiniciar. Prioridad: lo guardado en la
+pantalla > `HORA_RESPALDO` / `RUTA_RESPALDO_EXTERNO` > 23:00 / sin unidad. Si la carpeta no existe
+(USB desconectada), se guarda igual y la pantalla avisa que la unidad no está disponible: las
+copias quedan solo en local hasta que se conecte (CA2). Dejar la carpeta vacía en la pantalla
+desactiva la unidad externa aunque exista `RUTA_RESPALDO_EXTERNO`.
+API: `PUT /api/admin/respaldos/hora` (`{"hora": "08:30"}`) y
+`PUT /api/admin/respaldos/unidad-externa` (`{"ruta": "E:\\RespaldosCafe"}`), solo Administrador.
+
+La pantalla Respaldos muestra la hora programada, el próximo respaldo (o "pendiente" si se
+perdió el último), el último diario, el estado de la unidad externa y el historial con folio
+fijo (`BKP-20261122-230000-D`), tipo, ubicación y descarga del `.sql`.
 
 **Restaurar un respaldo en MySQL.** El archivo trae la estructura (`DROP TABLE` + `CREATE TABLE`)
 y los datos de las 14 tablas, pero no crea la base. Primero apaga el sistema (Ctrl+C), luego:
@@ -764,10 +802,11 @@ Recarga sin caché con **Ctrl+Shift+R** (Cmd+Shift+R en Mac). Las páginas `.htm
 en caché, pero los `.js` y `.css` sí.
 
 **"Unidad externa no disponible" en Respaldos**
-La carpeta de `RUTA_RESPALDO_EXTERNO` no existe o la USB no está conectada (o cambió de letra,
-por ejemplo de `E:` a `F:`). Conecta la unidad y crea la carpeta (`mkdir E:\RespaldosCafe`).
-Mientras tanto los respaldos se siguen guardando en `backend/backups/`. Después de cambiar
-`.env`, reinicia el sistema.
+La carpeta configurada (en la pantalla Respaldos o en `RUTA_RESPALDO_EXTERNO`) no existe o la
+USB no está conectada (o cambió de letra, por ejemplo de `E:` a `F:`). Conecta la unidad y crea
+la carpeta (`mkdir E:\RespaldosCafe`), o corrige la ruta en la pantalla Respaldos (no hace falta
+reiniciar). Mientras tanto los respaldos se siguen guardando en `backend/backups/`. Si la cambias
+en `.env`, reinicia el sistema.
 
 ---
 
@@ -798,4 +837,5 @@ Mientras tanto los respaldos se siguen guardando en `backend/backups/`. Después
 - `venv/`, `__pycache__/`, `*.pyc`.
 - Bases de datos `*.db` (SQLite).
 - `backend/backups/`: los respaldos contienen todos los datos del negocio.
+- `backend/.config_respaldos.json`: hora y unidad externa de los respaldos de esta instalación.
 - `.vscode/` y otras configuraciones personales del editor.

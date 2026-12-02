@@ -2,8 +2,8 @@
 Servicio del Panel principal y del Semáforo de inventario (capa de Servicios, Diseño v2.1 Fig. 1).
 
   - resumen_dia(): ventas y tickets del día (netos de devoluciones, RF 9), mermas del mes y
-    alertas de existencias (RF 10) y de caducidad (RF 6.1) con su destino y nivel_alerta.
-  - inventario_semaforo(): existencia vigente contra el mínimo (RF 10, RF 10.1).
+    alertas de existencias (RF 10) y de caducidad (RI 1) con su destino y nivel_alerta.
+  - inventario_semaforo(): existencia vigente contra el mínimo (RF 10, RI 3).
 Solo lectura: no escribe en la base.
 """
 from datetime import timedelta
@@ -30,7 +30,7 @@ from services.venta_service import total_neto
 # ==========================================
 def resumen_dia(db: Session) -> dict:
     hoy = hoy_local()
-    limite_caducidad = hoy + timedelta(days=DIAS_ALERTA_PREVENTIVA)  # RF 6.1: alertas hasta 5 días
+    limite_caducidad = hoy + timedelta(days=DIAS_ALERTA_PREVENTIVA)  # RI 1: alertas hasta 5 días
 
     # Día y mes de calendario del negocio, convertidos a UTC para comparar
     inicio_dia, fin_dia = rango_utc(hoy)
@@ -87,7 +87,11 @@ def resumen_dia(db: Session) -> dict:
         .all()
     )
 
-    lotes_proximos_caducar = len(lotes_proximos)
+    # Tarjeta "Próximos a caducar": igual que Caducidades (por_vencer = urgente + preventivo):
+    # solo los que vencen en 5 días o menos y NO están caducados. Los caducados se cuentan
+    # aparte y siguen apareciendo en la tabla de alertas.
+    lotes_proximos_caducar = 0
+    lotes_caducados = 0
 
     for lote in lotes_proximos:
         ins = db.query(Insumo).filter(Insumo.id_insumo == lote.id_insumo).first()
@@ -97,6 +101,7 @@ def resumen_dia(db: Session) -> dict:
         codigo_lote = lote.codigo_lote
 
         if estado_lote(lote, hoy) == LOTE_CADUCADO:
+            lotes_caducados += 1
             if dias is not None and dias < 0:
                 texto_venc = "Venció ayer" if dias == -1 else f"Venció hace {abs(dias)} días"
             else:
@@ -116,6 +121,7 @@ def resumen_dia(db: Session) -> dict:
                 "accion": "Registrar merma"
             })
         elif dias <= DIAS_ALERTA_URGENTE:
+            lotes_proximos_caducar += 1
             texto_venc = "Vence hoy" if dias == 0 else ("Vence mañana" if dias == 1 else f"Vence en {dias} días")
             alertas.append({
                 "id_insumo": ins.id_insumo,
@@ -132,6 +138,7 @@ def resumen_dia(db: Session) -> dict:
                 "accion": "Ver lote"
             })
         else:
+            lotes_proximos_caducar += 1
             alertas.append({
                 "id_insumo": ins.id_insumo,
                 "id_lote": lote.id_lote,
@@ -154,6 +161,7 @@ def resumen_dia(db: Session) -> dict:
             "tickets_dia": tickets_dia,
             "insumos_bajo_minimo": insumos_bajo_minimo,
             "lotes_proximos_caducar": lotes_proximos_caducar,
+            "lotes_caducados": lotes_caducados,       # aparte: no entran en "Próximos a caducar"
             "mermas_mes": round(mermas_mes, 2),
             "registros_mermas": registros_mermas
         },
@@ -162,11 +170,11 @@ def resumen_dia(db: Session) -> dict:
 
 
 # ==========================================
-# 2. SEMÁFORO DE INVENTARIO (RF 10, RF 10.1)
+# 2. SEMÁFORO DE INVENTARIO (RF 10, RI 3)
 # ==========================================
 def calcular_estado_semaforo(existencia_actual: float, existencia_minima: float) -> dict:
     """
-    RI 3 / RF 10.1: verde > 120 % del mínimo, amarillo > 100 % y hasta 120 %, rojo <= 100 %.
+    RI 3: verde > 120 % del mínimo, amarillo > 100 % y hasta 120 %, rojo <= 100 %.
     Con mínimo 0: verde si hay existencias, rojo si no (0 <= 0), porcentaje None ("Sin mínimo").
     Se clasifica con el porcentaje SIN redondear (antes 100.4 % se redondeaba a 100 y salía
     rojo, y 120.4 % salía amarillo); el redondeo es solo para mostrarlo. Decimal evita que el
