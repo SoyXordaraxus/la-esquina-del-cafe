@@ -113,7 +113,9 @@ def sincronizar_caducidades(db: Session, hoy: Optional[date] = None) -> int:
 # Recepción de mercancía (RF 2, RF 4, RF 4.1, RF 18)
 # =====================================================================
 # Nota de recepción (opcional): RF 4 no la pide; se conserva en lote_insumo.numero_factura
-# porque el Diseño v2.1 define ese campo. Texto libre corto, sin repetirse para el mismo insumo.
+# porque el Diseño v2.1 define ese campo. Texto libre corto; puede repetirse (una misma factura
+# o remisión trae varios lotes, incluso del mismo insumo con distintas caducidades). Lo que no se
+# repite por insumo es el código de lote.
 LARGO_MAX_NOTA = 30
 # RF 4: código de lote del proveedor: letras, números y guiones, de 3 a 30 caracteres.
 PATRON_LOTE = re.compile(r"^[A-Z0-9-]{3,30}$")
@@ -270,15 +272,9 @@ def registrar_entrada_lote(db: Session, id_usuario: int, id_insumo: int, codigo_
         if caducidad and caducidad < hoy_local():
             raise DatosInvalidos("La fecha de caducidad no puede ser anterior a hoy.")
 
+        # RF 4: la nota es opcional y el SRS no exige que sea única: se permite repetirla
+        # (p. ej. leche con dos caducidades en la misma factura = dos lotes, misma nota).
         nota = normalizar_nota(numero_factura)
-        if nota is not None:
-            # Se compara en Python (casefold + espacios colapsados): UPPER() de SQLite no
-            # convierte acentos y "Remisión" no chocaría con "REMISIÓN".
-            existentes = db.query(LoteInsumo.numero_factura).filter(
-                LoteInsumo.id_insumo == insumo.id_insumo, LoteInsumo.numero_factura.isnot(None),
-            ).all()
-            if any(" ".join(n.split()).casefold() == nota.casefold() for (n,) in existentes):
-                raise Conflicto(f"La nota de recepción «{nota}» ya está registrada para «{insumo.nombre}».")
 
         codigo = normalizar_lote(codigo_lote)
         lote_repetido = db.query(LoteInsumo.id_lote).filter(
