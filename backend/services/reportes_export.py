@@ -5,7 +5,7 @@ Los dos formatos salen de la misma estructura que arma services/reportes_service
 
     reporte = {
         "titulo":     "Reporte de Ventas Netas",
-        "columnas":   ["Fecha", "Ventas completadas", ...],
+        "columnas":   ["Fecha", "Ventas finalizadas", ...],
         "alineacion": ["L", "R", ...],          # L = texto, R = números
         "filas":      [["21/11/2026", "3", "$150.00", ...], ...],   # ya formateadas
         "total":      ["TOTAL", "3", "$150.00", ...],                # o None

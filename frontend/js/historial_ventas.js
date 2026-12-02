@@ -20,10 +20,12 @@ let cancelacionEnCurso = false;
 let devolucionEnCurso = false;
 let corteEnCurso = false;
 
+// RF 7 CA2 / RF 9 CA3 (SRS v1.2): nombres de los estados en pantalla. Solo cambia la etiqueta;
+// en la base siguen completada / devolucion_parcial / devuelta / cancelada.
 const ESTADOS_VENTA = {
-  completada: { texto: "Completada", clase: "badge-verde" },
-  devolucion_parcial: { texto: "Devolución parcial", clase: "badge-amarillo" },
-  devuelta: { texto: "Devuelta", clase: "badge-gris" },
+  completada: { texto: "Finalizada", clase: "badge-verde" },
+  devolucion_parcial: { texto: "Con devolución", clase: "badge-amarillo" },
+  devuelta: { texto: "Con devolución (total)", clase: "badge-gris" },
   cancelada: { texto: "Cancelada", clase: "badge-rojo" },
 };
 

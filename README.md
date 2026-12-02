@@ -77,7 +77,10 @@ en el Semáforo los insumos se llaman «insumos» (producto es lo que se vende).
   cuántas unidades; los insumos regresan al **mismo lote** del que salieron (proporcional a lo
   devuelto). Si ese lote ya caducó, esa parte se registra como **merma** con motivo "Caducidad".
   La venta no se elimina: queda en `devolucion_parcial` o, si se devolvió todo, en `devuelta`
-  (distinto de `cancelada`). Ventas netas = total − devuelto, en el historial, los reportes, el
+  (distinto de `cancelada`). En pantalla los estados se llaman como en el SRS v1.2 (RF 7 CA2,
+  RF 9 CA3): `completada` → **Finalizada**, `devolucion_parcial` → **Con devolución**,
+  `devuelta` → **Con devolución (total)**, `cancelada` → **Cancelada**; en la base se guardan
+  igual que antes. El reporte de ventas cuenta las **Ventas finalizadas**. Ventas netas = total − devuelto, en el historial, los reportes, el
   Panel y el corte.
 - **Corte de caja**: el Barista/Cajero lo cierra desde Caja ("Corte de caja") y el
   Administrador lo consulta (y también puede cerrarlo) desde Ventas. Efectivo esperado =
@@ -595,6 +598,7 @@ se prueban con Node si está instalado (si no, esas comprobaciones se omiten).
 | `prueba_costo_lote.py` | Convención única del costo de lote: por unidad de compra (factura), costo base = costo ÷ factor en mermas, PEPS y reportes; leche $22/L, merma de 5 L = $110 pide autorización; `DECIMAL(12,4)`. |
 | `prueba_devolucion_parcial.py` | Devolución de productos específicos (con lote caducado a merma), cancelación posterior, tarjetas del historial y corte de caja por el Cajero (RF 9). |
 | `prueba_dialogos_insumos.py` | Insumo usado en productos activos: Eliminar y Desactivar solo informan y listan los productos (sin ofrecer Desactivar); «Esta acción no se puede deshacer» solo en acciones irreversibles (diálogo real de `menu.js`). |
+| `prueba_estados_venta.py` | Etiquetas de los estados en Ventas (lista y detalle): Finalizada, Con devolución, Con devolución (total), Cancelada, con los mismos valores en `venta.estado`; columna «Ventas finalizadas» en la vista previa, PDF y CSV; ningún texto visible dice «Completada» (RF 7 CA2, RF 9 CA3). |
 | `prueba_errores_sesion.py` | Mensajes de error y cierre de sesión. |
 | `prueba_factor_conversion.py` | kg↔g y L↔ml exigen factor 1000 al dar de alta y al editar (400 «1 kg = 1000 g; el factor debe ser 1000.»); la edición también rechaza unidades de compra fuera del catálogo («bulto»); 2 kg = 2000 g y el costo por g cuadra; seed sin factores distintos de 1000; `insumos.js` deja el factor en 1000 de solo lectura (RF 2, RF 4 CA2). |
 | `prueba_fecha_recepcion.py` | Recepción muestra «Fecha de recepción» como texto no editable con la hora del negocio (se actualiza cada 30 s), no la manda al backend; el backend ignora cualquier fecha enviada y guarda la del reloj; columna «Fecha de recepción» en la tabla de lotes (RF 4.1 CA1). |

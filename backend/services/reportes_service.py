@@ -71,7 +71,7 @@ def construir_datos_reporte(tipo: str, fecha_inicio: date, fecha_fin: date, db: 
 
         return {
             "titulo": "Reporte de Ventas Netas",
-            "columnas": ["Fecha", "Ventas completadas", "Ventas brutas", "Cancelaciones y devoluciones", "Ventas netas"],
+            "columnas": ["Fecha", "Ventas finalizadas", "Ventas brutas", "Cancelaciones y devoluciones", "Ventas netas"],
             "alineacion": ["L", "R", "R", "R", "R"],
             "filas": filas,
             "total": ["TOTAL", str(tot["completadas"]), dinero(tot["brutas"]),
