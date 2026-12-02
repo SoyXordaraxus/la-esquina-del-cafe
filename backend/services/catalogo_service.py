@@ -24,6 +24,10 @@ from services.limites import (
 
 UNIDADES_BASE_VALIDAS = ("g", "ml", "pza")
 UNIDADES_COMPRA_VALIDAS = ("kg", "L", "cja", "paq", "g", "ml", "pza")
+# RF 2 / RF 4 CA2: el múltiplo físico de la unidad base siempre vale 1000 (1 kg = 1000 g, 1 L = 1000 ml).
+# Recepción convierte kg/L con 1000 y el costo base se divide entre factor_conversion: si el
+# catálogo guardara otro factor, la cantidad y el costo no cuadrarían.
+FACTORES_FIJOS = {("g", "kg"): 1000, ("ml", "L"): 1000}
 
 
 def _estado_pedido(datos) -> bool:
@@ -72,6 +76,16 @@ def _validar_numeros_insumo(datos) -> None:
     """Factor y mínimo dentro de lo que cabe en sus columnas (DECIMAL(10,4) y DECIMAL(10,2))."""
     validar_numero(datos.factor_conversion, "El factor de conversión", FACTOR_MAX, minimo=FACTOR_MIN)
     validar_numero(datos.minimo_reposicion, "El umbral mínimo", MINIMO_REPOSICION_MAX, minimo=0)
+
+
+def _validar_unidad_compra(datos) -> None:
+    """Unidad de compra del catálogo y, si es kg (base g) o L (base ml), factor exactamente 1000."""
+    if datos.unidad_compra not in UNIDADES_COMPRA_VALIDAS:
+        raise DatosInvalidos(f"Unidad de compra no válida. Usa {', '.join(UNIDADES_COMPRA_VALIDAS[:-1])} "
+                             f"o {UNIDADES_COMPRA_VALIDAS[-1]}.")
+    fijo = FACTORES_FIJOS.get((datos.unidad_medida, datos.unidad_compra))
+    if fijo is not None and float(datos.factor_conversion) != fijo:
+        raise DatosInvalidos(f"1 {datos.unidad_compra} = {fijo} {datos.unidad_medida}; el factor debe ser {fijo}.")
 
 
 def _validar_numeros_producto(datos) -> None:
@@ -180,11 +194,10 @@ def crear_insumo(datos, db: Session, admin: Usuario):
         raise DatosInvalidos("El nombre del insumo es obligatorio.")
     if datos.unidad_medida not in UNIDADES_BASE_VALIDAS:
         raise DatosInvalidos("Unidad base no válida. Usa g, ml o pza.")
-    if datos.unidad_compra not in UNIDADES_COMPRA_VALIDAS:
-        raise DatosInvalidos("Unidad de compra no válida.")
     if datos.factor_conversion <= 0:
         raise DatosInvalidos("El factor de conversión debe ser mayor a cero.")
     _validar_numeros_insumo(datos)
+    _validar_unidad_compra(datos)
 
     duplicado = _duplicado(db, Insumo, Insumo.id_insumo, nombre)
     if duplicado:
@@ -225,6 +238,7 @@ def actualizar_insumo(id_insumo: int, datos, db: Session, admin: Usuario):
     if datos.factor_conversion <= 0:
         raise DatosInvalidos("El factor de conversión debe ser mayor a cero.")
     _validar_numeros_insumo(datos)
+    _validar_unidad_compra(datos)
 
     duplicado = _duplicado(db, Insumo, Insumo.id_insumo, nombre, excluir_id=id_insumo)
     if duplicado:

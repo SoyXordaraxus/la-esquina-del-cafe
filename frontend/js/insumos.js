@@ -13,17 +13,41 @@ function actualizarPreviewConversion() {
   `;
 }
 
+// RF 2 / RF 4 CA2: kg ↔ g y L ↔ ml SIEMPRE valen 1000 (el backend rechaza otro factor).
+const FACTORES_FIJOS = { "g|kg": 1000, "ml|L": 1000 };
+
+function factorFijo(uBase, uCompra) {
+  return FACTORES_FIJOS[`${uBase}|${uCompra}`] ?? null;
+}
+
+// Con kg/g o L/ml el factor queda en 1000 y de solo lectura; en otros casos sigue editable.
+function aplicarFactorFijo() {
+  const uBase = document.getElementById("insumo-u-base").value;
+  const uCompra = document.getElementById("insumo-u-compra").value;
+  const inputFactor = document.getElementById("insumo-factor");
+  const ayuda = document.getElementById("insumo-factor-ayuda");
+  const fijo = factorFijo(uBase, uCompra);
+  if (fijo !== null) {
+    inputFactor.value = fijo;
+    inputFactor.readOnly = true;
+    ayuda.textContent = `1 ${uCompra} = ${fijo} ${uBase} siempre; este factor no se puede cambiar.`;
+    ayuda.style.display = "block";
+  } else {
+    inputFactor.readOnly = false;
+    ayuda.style.display = "none";
+  }
+  actualizarPreviewConversion();
+}
+
 function sugerirFactor() {
   const uBase = document.getElementById("insumo-u-base").value;
   const uCompra = document.getElementById("insumo-u-compra").value;
   const inputFactor = document.getElementById("insumo-factor");
 
-  if ((uCompra === "kg" && uBase === "g") || (uCompra === "L" && uBase === "ml")) {
-    inputFactor.value = 1000;
-  } else if (uCompra === uBase) {
+  if (factorFijo(uBase, uCompra) === null && uCompra === uBase) {
     inputFactor.value = 1;
   }
-  actualizarPreviewConversion();
+  aplicarFactorFijo();
 }
 
 function abrirModalNuevo() {
@@ -35,7 +59,7 @@ function abrirModalNuevo() {
   document.getElementById("insumo-factor").value = 1000;
   bloquearUnidadBase(false);
   document.getElementById("error-modal-insumo").style.display = "none";
-  actualizarPreviewConversion();
+  aplicarFactorFijo();
   abrirModal("modal-insumo");
 }
 
@@ -55,7 +79,7 @@ function abrirModalEditar(id) {
   // Con lotes, recetas o movimientos la unidad base queda fija (el backend también lo rechaza)
   bloquearUnidadBase(Boolean(ins.en_uso));
   document.getElementById("error-modal-insumo").style.display = "none";
-  actualizarPreviewConversion();
+  aplicarFactorFijo();
   abrirModal("modal-insumo");
 }
 
