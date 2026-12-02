@@ -87,7 +87,11 @@ def resumen_dia(db: Session) -> dict:
         .all()
     )
 
-    lotes_proximos_caducar = len(lotes_proximos)
+    # Tarjeta "Próximos a caducar": igual que Caducidades (por_vencer = urgente + preventivo):
+    # solo los que vencen en 5 días o menos y NO están caducados. Los caducados se cuentan
+    # aparte y siguen apareciendo en la tabla de alertas.
+    lotes_proximos_caducar = 0
+    lotes_caducados = 0
 
     for lote in lotes_proximos:
         ins = db.query(Insumo).filter(Insumo.id_insumo == lote.id_insumo).first()
@@ -97,6 +101,7 @@ def resumen_dia(db: Session) -> dict:
         codigo_lote = lote.codigo_lote
 
         if estado_lote(lote, hoy) == LOTE_CADUCADO:
+            lotes_caducados += 1
             if dias is not None and dias < 0:
                 texto_venc = "Venció ayer" if dias == -1 else f"Venció hace {abs(dias)} días"
             else:
@@ -116,6 +121,7 @@ def resumen_dia(db: Session) -> dict:
                 "accion": "Registrar merma"
             })
         elif dias <= DIAS_ALERTA_URGENTE:
+            lotes_proximos_caducar += 1
             texto_venc = "Vence hoy" if dias == 0 else ("Vence mañana" if dias == 1 else f"Vence en {dias} días")
             alertas.append({
                 "id_insumo": ins.id_insumo,
@@ -132,6 +138,7 @@ def resumen_dia(db: Session) -> dict:
                 "accion": "Ver lote"
             })
         else:
+            lotes_proximos_caducar += 1
             alertas.append({
                 "id_insumo": ins.id_insumo,
                 "id_lote": lote.id_lote,
@@ -154,6 +161,7 @@ def resumen_dia(db: Session) -> dict:
             "tickets_dia": tickets_dia,
             "insumos_bajo_minimo": insumos_bajo_minimo,
             "lotes_proximos_caducar": lotes_proximos_caducar,
+            "lotes_caducados": lotes_caducados,       # aparte: no entran en "Próximos a caducar"
             "mermas_mes": round(mermas_mes, 2),
             "registros_mermas": registros_mermas
         },

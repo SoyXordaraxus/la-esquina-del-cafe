@@ -5,6 +5,8 @@ Prueba: RNF 4 (SRS v1.2) — terminología de interfaz.
 del negocio: insumo, receta, comanda, merma, lote. Se prohíben los términos técnicos: tabla,
 campo, consulta, llave e índice. CA1: ningún texto, menú ni alerta visible al usuario contiene
 los términos prohibidos."
+Además de esos, tampoco se muestra "base de datos" (se dice "copia de seguridad" o "información
+del sistema"). Los mensajes del log del servidor (logger.*) no son texto visible.
 
 Recorre:
   - frontend/*.html: texto visible (sin <script> ni <style>) y atributos que se muestran
@@ -31,7 +33,9 @@ FRONT = RAIZ / "frontend"
 BACK = RAIZ / "backend"
 
 # Palabra completa; no cuenta si va pegada a guion, guion bajo, # o punto (tabla-contenedor, #tabla-x, .campo)
-PROHIBIDOS = re.compile(r"(?<![\w\-#.])(tablas?|campos?|consultas?|consult(?:ar|e|o|ando|ado|ada)|llaves?|[íi]ndices?)(?![\w\-])",
+# "base de datos" también es término técnico: en pantalla se dice "copia de seguridad" o "información del sistema"
+PROHIBIDOS = re.compile(r"(?<![\w\-#.])(tablas?|campos?|consultas?|consult(?:ar|e|o|ando|ado|ada)|llaves?|[íi]ndices?"
+                        r"|bases?\s+de\s+datos)(?![\w\-])",
                         re.IGNORECASE)
 ATRIBUTOS_VISIBLES = {"placeholder", "title", "aria-label", "alt"}
 
@@ -213,9 +217,14 @@ for archivo in sorted(list((BACK / "services").glob("*.py")) + list((BACK / "rou
     docstrings = {id(n.body[0].value) for n in ast.walk(arbol)
                   if isinstance(n, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
                   and n.body and isinstance(n.body[0], ast.Expr) and isinstance(n.body[0].value, ast.Constant)}
+    # Los mensajes del log (logger.info/warning/exception...) van a la consola del servidor, no a la pantalla
+    de_log = {id(c) for n in ast.walk(arbol)
+              if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and isinstance(n.func.value, ast.Name)
+              and n.func.value.id.endswith("logger")
+              for arg in n.args for c in ast.walk(arg)}
     # Sentencias SQL del volcado de respaldos y nombres internos no son texto visible
     for nodo in ast.walk(arbol):
-        if isinstance(nodo, ast.Constant) and isinstance(nodo.value, str) and id(nodo) not in docstrings:
+        if isinstance(nodo, ast.Constant) and isinstance(nodo.value, str) and id(nodo) not in docstrings | de_log:
             if re.match(r"\s*(SHOW|SELECT|INSERT|DROP|CREATE|ALTER|UPDATE|DELETE)\b", nodo.value):
                 continue
             for m in PROHIBIDOS.finditer(nodo.value):
@@ -223,11 +232,14 @@ for archivo in sorted(list((BACK / "services").glob("*.py")) + list((BACK / "rou
 
 for h in hallazgos:
     print("     " + h)
-ok(not hallazgos, f"ningún texto visible usa tabla, campo, consulta/consultar, llave ni índice ({len(hallazgos)} hallazgos)")
+ok(not hallazgos, f"ningún texto visible usa tabla, campo, consulta/consultar, llave, índice ni base de datos ({len(hallazgos)} hallazgos)")
 
 print("== El detector funciona (casos de control)")
 ok(PROHIBIDOS.search("Consulta de ventas") and PROHIBIDOS.search("El campo perecedero") and PROHIBIDOS.search("Índice")
    and PROHIBIDOS.search("No se pudo consultar") and PROHIBIDOS.search("la llave"), "detecta los términos, con mayúsculas y acentos")
+ok(PROHIBIDOS.search("Respaldar base de datos ahora") and PROHIBIDOS.search("Bases  de datos")
+   and not PROHIBIDOS.search("Hacer copia de seguridad ahora") and not PROHIBIDOS.search("con base en los datos"),
+   "detecta «base de datos» y no confunde «copia de seguridad»")
 ok(not PROHIBIDOS.search("tabla-contenedor") and not PROHIBIDOS.search("#tabla-ventas") and not PROHIBIDOS.search("_campoApi"),
    "no confunde ids ni clases")
 ok(texto_de_html('<div class="campo"><label title="Tabla">Hola</label></div>') == ["Tabla", "Hola"],

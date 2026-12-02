@@ -52,7 +52,7 @@ se usa desde el navegador.
 | Módulo (pantalla) | Qué hace | RF |
 |---|---|---|
 | Inicio de sesión (`login.html`) | Login con usuario o correo y contraseña; sesión con token firmado y menú según el rol. Recuperación de contraseña con código maestro. | RF 1, 1.1, 1.2 |
-| Panel principal (`inicio.html`) | Ventas netas y tickets del día, alertas de caducidad y de existencias (con su nivel: caducado, urgente, preventivo, stock bajo) y botones que llevan a la acción (reabastecer, registrar merma, ver lote). | RF 6.1, 9, 10 |
+| Panel principal (`inicio.html`) | Ventas netas y tickets del día; la tarjeta «Próximos a caducar» cuenta solo los lotes que vencen en 5 días o menos y no están caducados (la misma cifra «por vencer» de Caducidades); alertas de caducidad y de existencias (con su nivel: caducado, urgente, preventivo, stock bajo) y botones que llevan a la acción (reabastecer, registrar merma, ver lote). | RF 6.1, 9, 10 |
 | Caja (`caja.html`) | Comanda y **cobro rápido en 3 toques** (ver abajo). Muestra qué productos se pueden vender según el stock compartido entre recetas; el backend vuelve a validar el stock y descuenta los insumos por PEPS en una sola transacción. Avisos sin ventanas que haya que cerrar. Si el cobro se rechaza por falta de insumos, la comanda se conserva y "Ajustar comanda" la reduce a lo disponible (lo calcula el backend). Botón **Corte de caja** para el cierre del día por el Barista/Cajero. | RF 7, 7.1, 15, 16, 19 |
 | Recepción (`recepcion.html`) | Entrada de lotes con **Lote** (código impreso por el proveedor en el empaque, p. ej. LA-011126; identifica el grupo con la misma caducidad y es único por insumo), proveedor, **costo por unidad de compra** (el precio de la factura, p. ej. $22 por L; el costo por unidad base es costo ÷ factor de conversión), caducidad (no puede ser pasada) y **Nota de recepción (opcional)**: texto libre corto (máx. 30); puede repetirse, también para el mismo insumo (una misma factura puede traer dos lotes de leche con distinta caducidad: cada uno con su código de lote y la misma nota); lo único que no se repite por insumo es el código de lote; se guarda en `numero_factura` (Diseño v2.1). RF 4 no pide factura. Convierte a la unidad base y solo acepta la unidad base, su múltiplo (kg ↔ g, L ↔ ml) o la unidad de compra del catálogo con su factor (1 cja = 50 pza); el selector muestra solo esas. La **Fecha de recepción** se muestra como texto de solo lectura (fecha y hora actuales del negocio): la asigna el sistema con su reloj al guardar y nadie puede editarla; la tabla de lotes la muestra en su propia columna. | RF 2, 4, 4.1, 18 |
 | Mermas (`mermas.html`) | Baja de insumos por motivo de catálogo. Si la pérdida supera $100.00 MXN se pide la contraseña de un Administrador activo, sin importar el rol de quien la registre (también al propio Administrador); con $100.00 o menos no se pide. Máximo 5 contraseñas incorrectas en 15 minutos por usuario (luego «Demasiados intentos, espera unos minutos.» en el modal); cada intento fallido queda en la bitácora. El Cajero no ve el monto exacto (el costo ni siquiera llega a su navegador: el backend solo le dice si hará falta la autorización). | RF 11, 11.1, 11.2, 14 |
@@ -67,7 +67,8 @@ se usa desde el navegador.
 | Respaldos (`respaldos.html`) | Respaldo `.sql` manual, diario a una hora programada y al cerrar el sistema; copia a unidad externa e histórico de 30 días. | RF 21 |
 
 Todos los textos, menús y alertas usan el vocabulario del negocio (insumo, receta, comanda,
-merma, lote) y nunca los términos técnicos tabla, campo, consulta, llave ni índice (RNF 4);
+merma, lote) y nunca los términos técnicos tabla, campo, consulta, llave, índice ni «base de
+datos» (en pantalla se dice «copia de seguridad» o «información del sistema») (RNF 4);
 en el Semáforo los insumos se llaman «insumos» (producto es lo que se vende).
 `prueba_terminologia.py` lo revisa en todo el frontend y en los mensajes del backend.
 
@@ -628,6 +629,7 @@ se prueban con Node si está instalado (si no, esas comprobaciones se omiten).
 | `prueba_montos_centavos.py` | Campos de dinero con centavos: precio de venta `step="0.01" min="0.01"` (como el backend), efectivo recibido y efectivo contado del corte (Caja y Ventas) `step="0.01"`; ningún campo numérico con `step="0.50"`; el backend acepta $45.90 / $39.99 y cobra con $50.30. |
 | `prueba_nombres_duplicados.py` | Productos e insumos rechazan nombres repetidos sin distinguir mayúsculas, acentos en mayúscula ni espacios; al editar, el propio nombre no cuenta. |
 | `prueba_nota_recepcion.py` | Nota de recepción opcional (antes factura `FAC-####`): texto libre de hasta 30 caracteres que puede repetirse, también para el mismo insumo (dos lotes de la misma factura con distinta caducidad); el código de lote sigue siendo único por insumo (409); ayuda bajo el campo Lote (RF 4). |
+| `prueba_panel_caducar.py` | «Próximos a caducar» del Panel = «por vencer» de Caducidades (3 por vencer + 2 caducados → 3, no 5); los caducados se cuentan aparte y siguen en la tabla de alertas. |
 | `prueba_panel_acciones.py` | Botones de acciones del panel principal y badges. |
 | `prueba_puerto_api.py` | `config.js` usa el mismo origen cuando la página la sirve FastAPI (marca `/servidor-api.js`), con cualquier `PUERTO`; el 8000 fijo solo para `file://` y servidores estáticos externos. |
 | `prueba_reabrir_corte.py` | «Reabrir corte» solo para el Administrador (403 al Cajero), con confirmación Sí/No y bitácora; Caja vuelve a cobrar y el siguiente cierre recalcula con todas las ventas del día. |
@@ -640,7 +642,7 @@ se prueban con Node si está instalado (si no, esas comprobaciones se omiten).
 | `prueba_semaforo_umbrales.py` | Semáforo con el porcentaje sin redondear: 2500/2499 → amarillo, 120 % exacto → amarillo, 2500/2079 (120.25 %) → verde; mínimo 0 según SRS v1.2. |
 | `prueba_seed.py` | Datos iniciales: un insumo por concepto, Panqué de mantequilla, recetas coherentes y ventas reales. |
 | `prueba_stock_insuficiente.py` | Cobro con stock insuficiente -> 409 sin efectos; cobros simultáneos sin vender de más (SQLite y MySQL); "Ajustar comanda" (RF 7). |
-| `prueba_terminologia.py` | Ningún texto visible del frontend (texto y atributos visibles de los `.html`, cadenas de los `.js`) ni mensaje del backend usa tabla, campo, consulta/consultar, llave o índice, con cualquier mayúscula o acento (ids y clases no cuentan); en el Semáforo no aparece «producto(s)» (RNF 4). |
+| `prueba_terminologia.py` | Ningún texto visible del frontend (texto y atributos visibles de los `.html`, cadenas de los `.js`) ni mensaje del backend usa tabla, campo, consulta/consultar, llave, índice o «base de datos», con cualquier mayúscula o acento (ids, clases y mensajes del log del servidor no cuentan); en el Semáforo no aparece «producto(s)» (RNF 4). |
 | `prueba_unidad_base_insumo.py` | La unidad base de un insumo con lotes, recetas o movimientos no se puede cambiar (409 que sugiere crear un insumo nuevo); selector deshabilitado en `insumos.js`. |
 | `prueba_unidades_recepcion.py` | Recepción solo acepta la unidad base, su múltiplo (kg↔g, L↔ml) o la unidad de compra del catálogo; 2 cja de "Vasos 12 oz" = 100 pza, leche con kg → 400; selector de recepcion.js con las unidades del insumo. |
 | `prueba_unidades_selectores.py` | Unidad base visible en los selectores de insumo de recetas, recepción y mermas. |
@@ -710,7 +712,7 @@ En ambas carpetas se borran solos los respaldos de más de 30 días.
   `ctypes`, sin dependencias nuevas; la copia se hace en los ~5 s que da Windows). Se genera una
   sola vez por arranque: si ya la hizo el cierre de la ventana, el shutdown no la repite. En
   Linux/Codespaces solo aplica Ctrl+C.
-- **Manual**, con el botón "Respaldar base de datos ahora" en la pantalla Respaldos.
+- **Manual**, con el botón "Hacer copia de seguridad ahora" en la pantalla Respaldos.
 
 **Hora programada y unidad externa desde la pantalla.** En Respaldos > *Programación de copias*
 el Administrador elige la hora del diario (`HH:MM`) y la carpeta de la unidad externa; cada cambio

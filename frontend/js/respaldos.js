@@ -41,7 +41,7 @@ async function cargarRespaldos() {
   const tbody = document.getElementById("tabla-respaldos");
 
   if (!lista.length) {
-    tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; padding:18px;">Aún no hay respaldos generados. Haz clic en "Respaldar base de datos ahora".</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; padding:18px;">Aún no hay respaldos generados. Haz clic en "Hacer copia de seguridad ahora".</td></tr>`;
     return;
   }
 
@@ -125,7 +125,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     const btn = document.getElementById("btn-respaldar-ahora");
     const msg = document.getElementById("msg-respaldo");
     btn.disabled = true;
-    btn.textContent = "Generando respaldo...";
+    btn.textContent = "Generando copia de seguridad...";
 
     try {
       // El backend identifica al administrador por el token de la sesión
@@ -145,7 +145,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       msg.textContent = mensajeExcepcion(err);
     } finally {
       btn.disabled = false;
-      btn.textContent = "Respaldar base de datos ahora";
+      btn.textContent = "Hacer copia de seguridad ahora";
     }
   });
 });
