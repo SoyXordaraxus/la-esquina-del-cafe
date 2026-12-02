@@ -55,7 +55,7 @@ se usa desde el navegador.
 | Panel principal (`inicio.html`) | Ventas netas y tickets del día, alertas de caducidad y de existencias (con su nivel: caducado, urgente, preventivo, stock bajo) y botones que llevan a la acción (reabastecer, registrar merma, ver lote). | RF 6.1, 9, 10 |
 | Caja (`caja.html`) | Comanda y **cobro rápido en 3 toques** (ver abajo). Muestra qué productos se pueden vender según el stock compartido entre recetas; el backend vuelve a validar el stock y descuenta los insumos por PEPS en una sola transacción. Avisos sin ventanas que haya que cerrar. Si el cobro se rechaza por falta de insumos, la comanda se conserva y "Ajustar comanda" la reduce a lo disponible (lo calcula el backend). Botón **Corte de caja** para el cierre del día por el Barista/Cajero. | RF 7, 7.1, 15, 16, 19 |
 | Recepción (`recepcion.html`) | Entrada de lotes con **Lote** (código impreso por el proveedor en el empaque, p. ej. LA-011126; identifica el grupo con la misma caducidad y es único por insumo), proveedor, **costo por unidad de compra** (el precio de la factura, p. ej. $22 por L; el costo por unidad base es costo ÷ factor de conversión), caducidad (no puede ser pasada) y **Nota de recepción (opcional)**: texto libre corto (máx. 30), sin repetirse para el mismo insumo; se guarda en `numero_factura` (Diseño v2.1). RF 4 no pide factura. Convierte a la unidad base y solo acepta la unidad base, su múltiplo (kg ↔ g, L ↔ ml) o la unidad de compra del catálogo con su factor (1 cja = 50 pza); el selector muestra solo esas. | RF 2, 4, 4.1, 18 |
-| Mermas (`mermas.html`) | Baja de insumos por motivo de catálogo. Si la pérdida supera $100.00 MXN y la registra un Cajero, se pide la contraseña del Administrador; el Cajero no ve el monto exacto (el costo ni siquiera llega a su navegador: el backend solo le dice si hará falta la autorización). | RF 11, 11.1, 11.2, 14 |
+| Mermas (`mermas.html`) | Baja de insumos por motivo de catálogo. Si la pérdida supera $100.00 MXN se pide la contraseña de un Administrador activo, sin importar el rol de quien la registre (también al propio Administrador); con $100.00 o menos no se pide. El Cajero no ve el monto exacto (el costo ni siquiera llega a su navegador: el backend solo le dice si hará falta la autorización). | RF 11, 11.1, 11.2, 14 |
 | Inventario / Semáforo (`semaforo.html`) | Existencias por insumo contra su mínimo de reposición: verde (más de 120 %), amarillo (101–120 %), rojo (100 % o menos). Excluye lotes caducados o agotados, usa la misma existencia vigente que Caja, Panel y Caducidades, y se actualiza solo (al volver a la pestaña y cada 15 s). | RF 10, 10.1 |
 | Caducidades (`caducidades.html`) | Lotes por vencer (alerta hasta 5 días antes). Los lotes vencidos pasan solos a "Caducado" y los que llegan a 0 a "Agotado". | RF 5, 6, 6.1 |
 | Insumos (`insumos.html`) | Catálogo maestro: unidad base, unidad de compra, factor de conversión, mínimo de reposición. Editar, activar/desactivar y eliminar con confirmación. | RF 2, 14, 18 |
@@ -465,7 +465,7 @@ menú): un Cajero que llame a una ruta de Administrador recibe 403.
 | Inicio (panel con métricas y alertas) | Sí | No |
 | Caja (cobrar y corte de caja) | Sí | Sí (pantalla inicial del Cajero); cierra el corte de caja del día |
 | Recepción de lotes | Sí | Sí |
-| Mermas | Sí, ve el monto | Sí; si la pérdida supera $100 necesita la contraseña del Administrador y no ve el monto exacto |
+| Mermas | Sí, ve el monto; si la pérdida supera $100 también necesita la contraseña de un Administrador | Sí; si la pérdida supera $100 necesita la contraseña de un Administrador y no ve el monto exacto |
 | Inventario (semáforo) | Sí | No |
 | Caducidades | Sí | No |
 | Insumos y Productos (catálogos) | Sí | No |
@@ -596,6 +596,7 @@ se prueban con Node si está instalado (si no, esas comprobaciones se omiten).
 | `prueba_login_contrasena_corta.py` | Contraseña corta en el login = contraseña incorrecta, sin mencionar la regla de 8 caracteres (CP-INT-05). |
 | `prueba_logout.py` | Tras `POST /api/auth/logout` el token anterior → 401 (CP-FUN-20); cambiar la contraseña cierra las sesiones anteriores; `menu.js` llama al logout. |
 | `prueba_lote.py` | Campo Lote en Recepción: obligatorio, formato, único por insumo y visible en todas las pantallas y reportes (RF 4). |
+| `prueba_merma_autorizacion_admin.py` | Merma > $100 pide la contraseña de un Administrador activo a Cajero **y** Administrador (RF 11.1, SRS v1.2): $100.00 exactos no la piden, contraseña correcta aplica, incorrecta / de Admin desactivado / del Cajero anula sin tocar el inventario; RI 4 (monto solo al Admin); textos de `mermas.html`/`mermas.js`. |
 | `prueba_merma_sin_costo_cajero.py` | `POST /api/almacen/mermas` no devuelve el costo al Cajero (RF 11.2); el Administrador sí lo recibe; ninguna respuesta del Cajero trae claves de costo. |
 | `prueba_migraciones.py` | Migraciones sobre una base con el esquema anterior: idempotentes y el sistema funciona después. |
 | `prueba_nombres_duplicados.py` | Productos e insumos rechazan nombres repetidos sin distinguir mayúsculas, acentos en mayúscula ni espacios; al editar, el propio nombre no cuenta. |

@@ -61,24 +61,27 @@ async function actualizarInfoLote() {
     if (turno !== consultaPrevia) return;
   }
 
+  // RI 4: solo el Administrador ve el monto de la merma.
   if (esAdministrador()) {
     costoAdminSpan.style.display = "inline";
     costoAdminSpan.textContent = typeof vista.costo === "number" ? `Costo estimado: $${vista.costo.toFixed(2)} MXN` : "";
   } else {
     costoAdminSpan.style.display = "none";
-    if (typeof vista.limite !== "number") return;   // sin vista previa se queda el aviso general de la página
-    const limite = `$${vista.limite.toFixed(2)} MXN`;
-    if (vista.requiere_autorizacion) {
-      banner.style.background = "#fdf2f0";
-      banner.style.borderColor = "#f5b5ae";
-      banner.style.color = "#b42318";
-      banner.innerHTML = `⚠️ Alerta: El valor de esta merma supera los <strong>${limite}</strong>. Se solicitará clave de Administrador al confirmar.`;
-    } else {
-      banner.style.background = "#fef6e7";
-      banner.style.borderColor = "#f2c97d";
-      banner.style.color = "#7a4b00";
-      banner.innerHTML = `Atención: Mermas mayores a <strong>${limite}</strong> registradas por Cajero requieren autorización de Administrador.`;
-    }
+  }
+
+  // RF 11.1 (SRS v1.2): el aviso y la contraseña aplican a cualquier rol.
+  if (typeof vista.limite !== "number") return;   // sin vista previa se queda el aviso general de la página
+  const limite = `$${vista.limite.toFixed(2)} MXN`;
+  if (vista.requiere_autorizacion) {
+    banner.style.background = "#fdf2f0";
+    banner.style.borderColor = "#f5b5ae";
+    banner.style.color = "#b42318";
+    banner.innerHTML = `⚠️ Alerta: El valor de esta merma supera los <strong>${limite}</strong>. Se solicitará la contraseña de un Administrador al confirmar.`;
+  } else {
+    banner.style.background = "#fef6e7";
+    banner.style.borderColor = "#f2c97d";
+    banner.style.color = "#7a4b00";
+    banner.innerHTML = `Atención: Toda merma mayor a <strong>${limite}</strong> requiere la contraseña de un Administrador, sin importar quién la registre.`;
   }
 }
 
