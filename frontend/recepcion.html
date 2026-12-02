@@ -74,6 +74,14 @@
             </div>
 
             <div>
+              <!-- RF 4.1 CA1: la fecha de recepción la asigna el sistema al guardar; se muestra sin opción de edición -->
+              <span id="rec-fecha-etiqueta" style="display:block; font-weight:600; margin-bottom:6px;">Fecha de recepción</span>
+              <div id="rec-fecha-recepcion" role="status" aria-labelledby="rec-fecha-etiqueta" aria-describedby="rec-fecha-ayuda"
+                   style="width:100%; padding:10px; border-radius:8px; border:1px dashed #d6cec2; background:#f7f3ee; color:#5c4d3c; box-sizing:border-box;">—</div>
+              <small id="rec-fecha-ayuda" style="display:block; margin-top:4px; font-size:0.78rem; color:var(--texto-suave);">La asigna el sistema con su fecha y hora al guardar; no se puede editar.</small>
+            </div>
+
+            <div>
               <button type="submit" class="btn btn-primario" style="width:100%; padding:11px; cursor:pointer;">+ Registrar entrada</button>
             </div>
           </form>
@@ -93,10 +101,11 @@
                   <th style="padding:10px;">Disponible</th>
                   <th style="padding:10px;">Caducidad</th>
                   <th style="padding:10px;">Nota de recepción</th>
+                  <th style="padding:10px;">Fecha de recepción</th>
                 </tr>
               </thead>
               <tbody id="tabla-lotes-body">
-                <tr><td colspan="7" style="padding:12px;">Cargando lotes...</td></tr>
+                <tr><td colspan="8" style="padding:12px;">Cargando lotes...</td></tr>
               </tbody>
             </table>
           </div>

@@ -84,6 +84,23 @@ function actualizarEtiquetaCosto(ins) {
     : `Ej: 22.00 por ${unidad}`;
 }
 
+// RF 4.1: "2026-12-02 09:15" (fecha_entrada del API, ya en hora del negocio) -> "02/12/2026 09:15"
+function textoFechaRecepcion(valor) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}:\d{2})/.exec(String(valor || ""));
+  return m ? `${m[3]}/${m[2]}/${m[1]} ${m[4]}` : (valor ? String(valor) : "—");
+}
+
+// RF 4.1 CA1: fecha y hora actuales del negocio, solo para mostrar. No es un campo del formulario
+// ni se manda al backend: el sistema asigna la fecha de recepción con su reloj al guardar.
+function actualizarFechaRecepcion() {
+  const el = document.getElementById("rec-fecha-recepcion");
+  if (!el) return;
+  el.textContent = new Date().toLocaleString("es-MX", {
+    timeZone: zonaNegocio(), day: "2-digit", month: "2-digit", year: "numeric",
+    hour: "2-digit", minute: "2-digit", hour12: false,
+  });
+}
+
 async function cargarTablaLotes() {
   const tbody = document.getElementById("tabla-lotes-body");
   try {
@@ -92,7 +109,7 @@ async function cargarTablaLotes() {
     const lotes = data.lotes || [];
 
     if (!lotes.length) {
-      tbody.innerHTML = `<tr><td colspan="7" style="padding:12px;">No hay lotes registrados.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="8" style="padding:12px;">No hay lotes registrados.</td></tr>`;
       return;
     }
 
@@ -105,10 +122,11 @@ async function cargarTablaLotes() {
         <td style="padding:10px; font-weight:600;">${l.cantidad_disponible} ${escaparHtml(l.unidad)}</td>
         <td style="padding:10px;">${escaparHtml(l.caducidad || "No perecedero")}</td>
         <td style="padding:10px;">${escaparHtml(l.numero_factura)}</td>
+        <td style="padding:10px;">${escaparHtml(textoFechaRecepcion(l.fecha_entrada))}</td>
       </tr>
     `).join("");
   } catch (err) {
-    tbody.innerHTML = `<tr><td colspan="7" style="padding:12px; color:#b91c1c;">Error al conectar con el servidor.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="8" style="padding:12px; color:#b91c1c;">Error al conectar con el servidor.</td></tr>`;
   }
 }
 
@@ -126,6 +144,8 @@ function normalizarNota(texto) {
 }
 
 document.addEventListener("DOMContentLoaded", () => {
+  actualizarFechaRecepcion();
+  setInterval(actualizarFechaRecepcion, 30 * 1000);   // se mantiene al minuto
   cargarCatalogosRecepcion();
   cargarTablaLotes();
 
@@ -175,6 +195,7 @@ document.addEventListener("DOMContentLoaded", () => {
       mostrarMensajeRecepcion(`${data.mensaje}: +${data.cantidad_guardada} ${data.unidad_base} de ${data.insumo} (lote ${data.codigo_lote})`);
       document.getElementById("form-recepcion").reset();
       actualizarUnidadPorDefecto();
+      actualizarFechaRecepcion();
       cargarTablaLotes();
     } catch (err) {
       mostrarMensajeRecepcion(mensajeExcepcion(err, "Error de red al guardar el lote."), true);

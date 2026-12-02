@@ -110,7 +110,7 @@ const raiz = process.argv[process.argv.length - 2], catalogo = JSON.parse(proces
 const elementos = {}, oyentes = {}, peticiones = [];
 const el = id => elementos[id] = elementos[id] || { id, innerHTML: "", value: "", textContent: "", placeholder: "", style: {}, required: false,
   addEventListener(t, f) { (oyentes[id + ":" + t] = oyentes[id + ":" + t] || []).push(f); }, reset() {}, focus() {} };
-const ctx = { console, URLSearchParams, setTimeout() {}, document: { addEventListener(t, f) { if (t === "DOMContentLoaded") ctx.alCargar = f; }, getElementById: el },
+const ctx = { console, URLSearchParams, setTimeout() {}, setInterval() {}, zonaNegocio: () => "America/Mexico_City", document: { addEventListener(t, f) { if (t === "DOMContentLoaded") ctx.alCargar = f; }, getElementById: el },
   window: { location: { search: "" } }, API_BASE: "", escaparHtml: t => String(t), leerJsonSeguro: async r => r.json(),
   mensajeError: (d, r) => r, mensajeExcepcion: (e, r) => r,
   fetch: async (u, o = {}) => { peticiones.push({ u, o }); return { ok: true, status: 200, json: async () => u.includes("catalogos") ? catalogo : { lotes: [] } }; } };
