@@ -166,15 +166,21 @@ def resumen_dia(db: Session) -> dict:
 # ==========================================
 def calcular_estado_semaforo(existencia_actual: float, existencia_minima: float) -> dict:
     """
-    RF 10.1: verde > 120 % del mínimo, amarillo > 100 % y hasta 120 %, rojo <= 100 %.
+    RI 3 / RF 10.1: verde > 120 % del mínimo, amarillo > 100 % y hasta 120 %, rojo <= 100 %.
+    Con mínimo 0: verde si hay existencias, rojo si no (0 <= 0), porcentaje None ("Sin mínimo").
     Se clasifica con el porcentaje SIN redondear (antes 100.4 % se redondeaba a 100 y salía
     rojo, y 120.4 % salía amarillo); el redondeo es solo para mostrarlo. Decimal evita que el
     error de punto flotante deje un 120 % exacto del lado equivocado.
     """
-    if existencia_minima > 0:
-        exacto = Decimal(str(existencia_actual)) * 100 / Decimal(str(existencia_minima))
-    else:
-        exacto = Decimal(100)
+    if existencia_minima <= 0:
+        # RF 2 CA2: el umbral mínimo puede ser 0. RF 10: requiere reabastecimiento si existencias
+        # <= mínimo -> con mínimo 0 solo cuando no hay existencias (igual que el Panel). No hay
+        # porcentaje que mostrar (sería una división entre 0): se muestra "Sin mínimo".
+        base = {"porcentaje": None, "sin_minimo": True}
+        if existencia_actual > 0:
+            return {"color": "verde", "etiqueta": "Existencias suficientes", **base}
+        return {"color": "rojo", "etiqueta": "Existencias críticas", **base}
+    exacto = Decimal(str(existencia_actual)) * 100 / Decimal(str(existencia_minima))
     porcentaje = int(exacto.quantize(Decimal(1), rounding=ROUND_HALF_UP))   # solo para mostrar
     if exacto > 120:
         return {"color": "verde", "etiqueta": "Existencias suficientes", "porcentaje": porcentaje}
