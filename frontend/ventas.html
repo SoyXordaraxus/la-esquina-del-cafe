@@ -50,6 +50,16 @@
             <label for="filtro-fecha">Fecha</label>
             <input type="date" id="filtro-fecha">
           </div>
+          <div class="campo">
+            <label for="filtro-estado">Estado</label>
+            <select id="filtro-estado">
+              <option value="">Todos los estados</option>
+              <option value="completada">Finalizada</option>
+              <option value="devolucion_parcial">Con devolución</option>
+              <option value="devuelta">Con devolución (total)</option>
+              <option value="cancelada">Cancelada</option>
+            </select>
+          </div>
           <button type="button" class="btn btn-secundario" id="btn-hoy">Hoy</button>
           <button type="button" class="btn btn-secundario" id="btn-todas">Últimas 100</button>
         </div>

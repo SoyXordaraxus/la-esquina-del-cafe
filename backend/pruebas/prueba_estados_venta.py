@@ -118,7 +118,18 @@ vm.runInContext(fs.readFileSync(raiz + "/frontend/js/historial_ventas.js", "utf8
     await vm.runInContext(`verDetalle(${id})`, ctx);
     titulos[id] = el("detalle-titulo").textContent;
   }
-  console.log(JSON.stringify({ filas, titulos }));
+  // CP-INT-06: filtro por estado en el cliente, sin volver a pedir el historial
+  const porEstado = {};
+  for (const estado of ["", "completada", "devolucion_parcial", "devuelta", "cancelada"]) {
+    el("filtro-estado").value = estado;
+    vm.runInContext("pintarVentas()", ctx);
+    porEstado[estado] = { filas: el("tabla-ventas-body").innerHTML, contador: el("ventas-contador").textContent };
+  }
+  vm.runInContext("ventasCargadas = ventasCargadas.filter(v => v.estado === 'completada')", ctx);
+  el("filtro-estado").value = "cancelada";
+  vm.runInContext("pintarVentas()", ctx);
+  porEstado.vacio = { filas: el("tabla-ventas-body").innerHTML, contador: el("ventas-contador").textContent };
+  console.log(JSON.stringify({ filas, titulos, porEstado }));
 })().catch(e => { console.error(e); process.exit(1); });
 """
 if not NODE:
@@ -139,6 +150,30 @@ else:
                f"lista: {ESPERADO_BD[id_venta]} -> «{badge.group(1) if badge else '?'}» (esperado «{texto}»)")
             ok(res["titulos"][str(id_venta)].endswith(f"· {texto}"), f"detalle: «{res['titulos'][str(id_venta)]}»")
         ok(not re.search(r"completad|Devuelta|Devolución parcial", res["filas"]), "la lista no muestra los nombres anteriores")
+
+        print("== historial_ventas.js: «Cancelar» solo en Finalizada (SRS v1.3 RF 9, CP-FUN-09)")
+        for id_venta, estado in ESPERADO_BD.items():
+            fila = filas.get(id_venta, "")
+            ok(("abrirCancelacion(" in fila) == (estado == "completada"), f"{estado}: botón Cancelar {'sí' if estado == 'completada' else 'no'}")
+            ok(("abrirDevolucion(" in fila) == (estado in ("completada", "devolucion_parcial")),
+               f"{estado}: botón Devolver {'sí' if estado in ('completada', 'devolucion_parcial') else 'no'}")
+
+        print("== historial_ventas.js: filtro por estado (CP-INT-06)")
+        html = (RAIZ / "frontend" / "ventas.html").read_text(encoding="utf-8")
+        ok('<select id="filtro-estado">' in html and '<label for="filtro-estado">Estado</label>' in html, "ventas.html tiene el select «Estado»")
+        for valor, texto in (("", "Todos los estados"), ("completada", "Finalizada"), ("devolucion_parcial", "Con devolución"),
+                             ("devuelta", "Con devolución (total)"), ("cancelada", "Cancelada")):
+            ok(f'<option value="{valor}">{texto}</option>' in html, f"opción «{texto}»")
+        total_dia = len(historial)
+        ok(res["porEstado"][""]["contador"] == f"Mostrando {total_dia} de {total_dia} ventas", f"todos: {res['porEstado']['']['contador']}")
+        for id_venta, estado in ESPERADO_BD.items():
+            p = res["porEstado"][estado]
+            ids = [int(x) for x in re.findall(r"<td>#(\d+)</td>", p["filas"])]
+            esperados = [v["id_venta"] for v in historial if v["estado"] == estado]
+            ok(ids == esperados and id_venta in ids, f"{estado}: solo esas ventas {ids}")
+            ok(p["contador"] == f"Mostrando {len(esperados)} de {len(esperados)} ventas", f"{estado}: {p['contador']}")
+        ok("No hay ventas con este estado." in res["porEstado"]["vacio"]["filas"]
+           and res["porEstado"]["vacio"]["contador"] == "Mostrando 0 de 0 ventas", "sin ventas en ese estado -> renglón «No hay ventas con este estado.»")
 
 print("== Reporte de ventas: «Ventas finalizadas»")
 periodo = {"fecha_inicio": HOY, "fecha_fin": HOY}
