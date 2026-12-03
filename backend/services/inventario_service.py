@@ -260,8 +260,8 @@ def registrar_entrada_lote(db: Session, id_usuario: int, id_insumo: int, codigo_
         if cantidad_ingresada <= 0:
             raise DatosInvalidos("La cantidad recibida debe ser mayor a 0.")
         validar_numero(costo_unitario, "El costo por unidad de compra", COSTO_UNITARIO_MAX, dinero=True)
-        if costo_unitario < 0:
-            raise DatosInvalidos("El costo por unidad de compra no puede ser negativo.")
+        if costo_unitario <= 0:
+            raise DatosInvalidos("El costo por unidad de compra debe ser mayor a $0.00.")
         # Proveedor opcional; si se indica debe existir (SQLite no revisa la llave foránea
         # y MySQL la rechazaría con un error de integridad)
         if id_proveedor is not None and db.get(Proveedor, id_proveedor) is None:

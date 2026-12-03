@@ -1,7 +1,8 @@
 """
-Prueba: Recepción rechaza costo negativo y proveedor inexistente (bug exploratorio 13).
+Prueba: Recepción rechaza costo no positivo y proveedor inexistente (bug exploratorio 13, CP-NFUN-15).
 
-  - costo_unitario < 0 -> 400 legible; 0 sí se acepta (p. ej. una muestra sin costo);
+  - costo_unitario <= 0 -> 400 legible (SRS v1.3, RF 4 CA5: el costo debe ser mayor a cero);
+    0.01 sí se acepta;
   - id_proveedor que no existe -> 400 legible (SQLite no revisa la llave foránea y MySQL la
     rechazaría con un error de integridad); sin proveedor (null) y un proveedor válido -> 201;
   - en ningún rechazo se crea el lote ni el movimiento.
@@ -59,14 +60,14 @@ def conteos():
         return (db.scalar(select(func.count(LoteInsumo.id_lote))), db.scalar(select(func.count(MovimientoInventario.id_movimiento))))
 
 
-print("== Costo negativo")
+print("== Costo cero o negativo (CP-NFUN-15)")
 antes = conteos()
-for negativo in (-1, -0.01, -22.5):
-    r = recibir(costo_unitario=negativo)
-    ok(r.status_code == 400 and r.json()["detail"] == "El costo por unidad de compra no puede ser negativo.", f"costo {negativo} -> 400: {r.json().get('detail')}")
+for malo in (-1, -0.01, -22.5, 0, 0.0):
+    r = recibir(costo_unitario=malo)
+    ok(r.status_code == 400 and r.json()["detail"] == "El costo por unidad de compra debe ser mayor a $0.00.", f"costo {malo} -> 400: {r.json().get('detail')}")
 ok(conteos() == antes, "no se creó ningún lote ni movimiento")
-r = recibir(costo_unitario=0)
-ok(r.status_code == 201, f"costo 0 (sin costo) -> 201: {r.status_code}")
+r = recibir(costo_unitario=0.01)
+ok(r.status_code == 201, f"costo 0.01 -> 201: {r.status_code}")
 
 print("== Proveedor")
 with SessionLocal() as db:
