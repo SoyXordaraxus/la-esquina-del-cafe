@@ -188,7 +188,7 @@ function renderizarProductos() {
     btn.disabled = agotado;
 
     const textoPrecio = agotado
-      ? `$${prod.precio.toFixed(2)} · ${prod.disponible ? "Agotado" : "Sin stock"}`
+      ? `$${prod.precio.toFixed(2)} · Sin stock`
       : `$${prod.precio.toFixed(2)}`;
     const textoQuedan = Number.isFinite(caben)
       ? `<span class="prod-quedan">${agotado ? "Quedan 0" : `Quedan ${caben}`}</span>`

@@ -40,6 +40,11 @@ document.addEventListener("DOMContentLoaded", () => {
     document.getElementById("filtro-fecha").value = "";
     recargar(null);
   });
+  // CP-INT-06: el filtro de estado es local (no recarga del backend ni cambia las tarjetas)
+  document.getElementById("filtro-estado").addEventListener("change", () => {
+    ventasVisibles = VENTAS_POR_PAGINA;
+    pintarVentas();
+  });
   document.getElementById("btn-mas-ventas").addEventListener("click", () => {
     ventasVisibles += VENTAS_POR_PAGINA;
     pintarVentas();
@@ -152,14 +157,25 @@ async function cargarVentas(fecha) {
   pintarVentas();
 }
 
+// Ventas ya cargadas que coinciden con el estado elegido ("" = todas)
+function ventasFiltradas() {
+  const estado = document.getElementById("filtro-estado").value;
+  return estado ? ventasCargadas.filter(v => (v.estado || "").toLowerCase() === estado) : ventasCargadas;
+}
+
 function pintarVentas() {
   const cuerpo = document.getElementById("tabla-ventas-body");
-  const total = ventasCargadas.length;
-  const visibles = ventasCargadas.slice(0, ventasVisibles);
+  const filtradas = ventasFiltradas();
+  const total = filtradas.length;
+  const visibles = filtradas.slice(0, ventasVisibles);
   const pag = document.getElementById("ventas-paginacion");
   pag.style.display = total > VENTAS_POR_PAGINA ? "flex" : "none";
   document.getElementById("ventas-contador").textContent = `Mostrando ${visibles.length} de ${total} ventas`;
   document.getElementById("btn-mas-ventas").style.display = visibles.length < total ? "" : "none";
+  if (!total) {
+    cuerpo.innerHTML = `<tr><td colspan="7" class="vacio">No hay ventas con este estado.</td></tr>`;
+    return;
+  }
 
   cuerpo.innerHTML = visibles.map(v => {
     const estado = (v.estado || "").toLowerCase();
@@ -171,9 +187,11 @@ function pintarVentas() {
     const badge = `<span class="badge ${info.clase}">${escaparHtml(info.texto)}</span>`;
     const neto = v.total_devuelto > 0 && estado !== "cancelada"
       ? `<span class="neto-sub">Neto ${dinero(v.total_neto)}</span>` : "";
+    // SRS v1.3 RF 9: «Devolver» en Finalizada y Con devolución; «Cancelar» solo en Finalizada.
     const acciones = (admiteCambios(v) && esAdministrador())
-      ? `<button type="button" class="btn btn-secundario" onclick="abrirDevolucion(${v.id_venta})">Devolver</button>
-         <button type="button" class="btn btn-peligro" onclick="abrirCancelacion(${v.id_venta}, ${v.total_neto})">Cancelar</button>`
+      ? `<button type="button" class="btn btn-secundario" onclick="abrirDevolucion(${v.id_venta})">Devolver</button>${estado === "completada"
+        ? `
+         <button type="button" class="btn btn-peligro" onclick="abrirCancelacion(${v.id_venta}, ${v.total_neto})">Cancelar</button>` : ""}`
       : "";
     return `
       <tr class="${anulada ? "fila-cancelada" : ""}">

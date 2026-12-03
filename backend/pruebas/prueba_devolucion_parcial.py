@@ -6,8 +6,9 @@ tarjetas resumen del historial.
      insumos al mismo lote, el café sigue descontado, el neto baja $35.00, el estado es
      devolucion_parcial y se refleja en el reporte de ventas netas, el resumen y el corte.
   2. Devolución con el lote ya caducado: esa parte va a merma automática (Caducidad).
-  3. Devoluciones por unidades (proporcionales y exactas), devolución total, cancelación
-     después de una devolución, validaciones y permisos.
+  3. Devoluciones por unidades (proporcionales y exactas), devolución total, una venta con
+     devolución no se cancela (se devuelve el resto), cancelación de una venta Finalizada,
+     validaciones y permisos.
   4. Corte de caja: efectivo esperado = ventas en efectivo - cancelaciones - devoluciones;
      cierre con el efectivo contado, diferencia, responsable, bitácora y un corte por día.
 
@@ -169,16 +170,29 @@ r = devolver(V3, [{"id_detalle": p3["id_detalle"], "cantidad": 2}])
 ok(r.status_code == 200 and r.json()["estado"] == "devuelta", "devolver los otros 2 -> devuelta")
 ok(saldos() == inicial, "al devolver todo, cada lote queda exactamente como antes de la venta")
 
-print("== Cancelar después de una devolución parcial: solo regresa lo restante")
+print("== Con devolución no se cancela; el resto se devuelve con «Devolver» (SRS v1.3 RF 9, CP-FUN-09)")
 inicial = saldos()
 V4 = cobrar([("Capuchino", 2)], monto=90)
 c4 = renglon(detalle(V4), "Capuchino")
 ok(devolver(V4, [{"id_detalle": c4["id_detalle"], "cantidad": 1}]).status_code == 200, "devolver 1 de 2 capuchinos")
+antes_cancelar = saldos()
 r = c.post(f"/api/ventas/{V4}/cancelar", headers=A, json={"motivo": "Error de captura"})
-ok(r.status_code == 200, f"cancelar el resto -> {r.status_code}")
+ok(r.status_code == 409 and r.json()["detail"] == f"La venta #{V4} ya tiene devoluciones; para regresar el resto usa «Devolver».",
+   f"cancelar una venta con devolución -> 409: {r.status_code} {r.json().get('detail')}")
+ok(detalle(V4)["estado"] == "devolucion_parcial" and saldos() == antes_cancelar, "la venta y el inventario no cambian al rechazar la cancelación")
+r = devolver(V4, [{"id_detalle": c4["id_detalle"], "cantidad": 1}])
+ok(r.status_code == 200 and r.json()["estado"] == "devuelta", f"devolver el capuchino restante -> devuelta ({r.status_code})")
 ok(saldos() == inicial, "leche y café quedan como antes: no se restituye dos veces lo ya devuelto")
 v4 = detalle(V4)
-ok(v4["estado"] == "cancelada" and v4["total_neto"] == 0, "la venta queda cancelada y con neto $0")
+ok(v4["estado"] == "devuelta" and v4["total_neto"] == 0, "la venta queda devuelta y con neto $0")
+
+print("== Cancelar una venta Finalizada sigue funcionando")
+inicial = saldos()
+V5 = cobrar([("Capuchino", 1)], monto=45)
+r = c.post(f"/api/ventas/{V5}/cancelar", headers=A, json={"motivo": "Error de captura"})
+ok(r.status_code == 200 and r.json()["estado"] == "cancelada", f"cancelar una venta completada -> {r.status_code}")
+ok(saldos() == inicial, "el inventario vuelve a como estaba antes de la venta")
+ok(detalle(V5)["estado"] == "cancelada", "la venta queda cancelada")
 
 # ---------------------------------------------------------------- 2. lote caducado
 print("== 2. Devolución con el lote ya caducado -> merma automática")

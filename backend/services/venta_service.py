@@ -734,6 +734,10 @@ def cancelar_venta(db: Session, id_venta: int, id_usuario: int, motivo: str) -> 
             raise VentaYaCancelada(f"La venta #{id_venta} ya estaba cancelada.")
         if (venta.estado or "").lower() == ESTADO_DEVUELTA:
             raise VentaYaCancelada(f"La venta #{id_venta} ya se devolvió por completo.")
+        # SRS v1.3 RF 9: solo se cancela una venta Finalizada; a una con devolución se le
+        # puede seguir devolviendo (devolver_productos), pero no cancelar (CP-FUN-09).
+        if (venta.estado or "").lower() == ESTADO_DEVOLUCION_PARCIAL:
+            raise VentaYaCancelada(f"La venta #{id_venta} ya tiene devoluciones; para regresar el resto usa «Devolver».")
 
         detalles = {d.id_detalle: d for d in db.scalars(select(DetalleVenta).where(DetalleVenta.id_venta == id_venta))}
         por_detalle = _consumos_por_detalle(db, id_venta)

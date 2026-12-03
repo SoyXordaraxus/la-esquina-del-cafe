@@ -245,8 +245,9 @@ function contexto(pagina, respuestas) {
         ok(res["quedanCapuTras4"] == "1", f"tras 4 capuchinos queda 1 -> {res['quedanCapuTras4']}")
         ok(res["comanda5"] == json.dumps([["Latte", 6], ["Capuchino", 5]], separators=(",", ":")) and res["alertaAntes"] == "none",
            f"«+» suma mientras cabe: {res['comanda5']}")
-        ok(res["capuAgotado"]["disabled"] and "Agotado" in res["capuAgotado"]["html"] and "Quedan 0" in res["capuAgotado"]["html"],
-           "Capuchino marcado Agotado / Quedan 0 en la cuadrícula cuando ya no cabe ninguno")
+        ok(res["capuAgotado"]["disabled"] and "Sin stock" in res["capuAgotado"]["html"] and "Agotado" not in res["capuAgotado"]["html"]
+           and "Quedan 0" in res["capuAgotado"]["html"],
+           "Capuchino marcado «Sin stock» / Quedan 0 en la cuadrícula cuando ya no cabe ninguno (SRS v1.3 RI 2, CP-INT-02)")
         ok(res["latteAgotado"] and res["americanoLibre"] is False, "Latte también agotado (comparte leche); Americano (sin leche) sigue disponible")
         ok(all('disabled title="No hay insumos para más"' in h for h in res["htmlComanda"]), "botón «+» deshabilitado en la comanda para Latte y Capuchino")
         ok(res["comandaTrasExceso"] == res["comanda5"], f"«+» sin insumos no suma: {res['comandaTrasExceso']}")
