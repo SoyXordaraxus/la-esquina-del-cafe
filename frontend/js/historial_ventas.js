@@ -171,9 +171,11 @@ function pintarVentas() {
     const badge = `<span class="badge ${info.clase}">${escaparHtml(info.texto)}</span>`;
     const neto = v.total_devuelto > 0 && estado !== "cancelada"
       ? `<span class="neto-sub">Neto ${dinero(v.total_neto)}</span>` : "";
+    // SRS v1.3 RF 9: «Devolver» en Finalizada y Con devolución; «Cancelar» solo en Finalizada.
     const acciones = (admiteCambios(v) && esAdministrador())
-      ? `<button type="button" class="btn btn-secundario" onclick="abrirDevolucion(${v.id_venta})">Devolver</button>
-         <button type="button" class="btn btn-peligro" onclick="abrirCancelacion(${v.id_venta}, ${v.total_neto})">Cancelar</button>`
+      ? `<button type="button" class="btn btn-secundario" onclick="abrirDevolucion(${v.id_venta})">Devolver</button>${estado === "completada"
+        ? `
+         <button type="button" class="btn btn-peligro" onclick="abrirCancelacion(${v.id_venta}, ${v.total_neto})">Cancelar</button>` : ""}`
       : "";
     return `
       <tr class="${anulada ? "fila-cancelada" : ""}">
